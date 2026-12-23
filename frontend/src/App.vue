@@ -48,16 +48,16 @@
       </div>
     </div>
 
-    <!-- Global Reactive Toast Notifications -->
-    <ToastContainer />
+    <!-- Global Toast Notifications (vue-sonner) -->
+    <Toaster position="top-right" rich-colors close-button />
   </div>
   <!-- End app -->
 </template>
 
 <script>
 import Scrollbar from "smooth-scrollbar";
+import { Toaster } from "vue-sonner";
 
-import ToastContainer from "@/components/common/ToastContainer.vue";
 import AppHeader from "@/components/Header.vue";
 import AppSidebar from "@/components/Sidebar.vue";
 
@@ -66,7 +66,7 @@ export default {
   components: {
     AppHeader,
     AppSidebar,
-    ToastContainer,
+    Toaster,
   },
   data() {
     return {

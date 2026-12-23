@@ -38,6 +38,7 @@
     "vee-validate": "^4.15.1",
     "vue": "^3.2.13",
     "vue-router": "^4.0.3",
+    "vue-sonner": "^2.0.9",
     "vue3-apexcharts": "^1.4.1",
     "vue3-perfect-scrollbar": "^1.6.0",
     "yup": "^1.7.1"

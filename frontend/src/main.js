@@ -1,4 +1,5 @@
 import "vue3-perfect-scrollbar/dist/vue3-perfect-scrollbar.css";
+import "vue-sonner/style.css";
 import "./assets/tailwind.css";
 import "./assets/animate.css";
 import "./assets/sass/css/eduhub.css";
