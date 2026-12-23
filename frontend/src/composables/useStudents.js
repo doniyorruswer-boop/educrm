@@ -48,7 +48,9 @@ export function useStudents() {
 
   const debtorsCount = computed(() => students.value.filter((s) => (s.balance || 0) < 0).length);
 
-  const totalBalance = computed(() => students.value.reduce((acc, s) => acc + (s.balance || 0), 0));
+  const totalBalance = computed(() =>
+    students.value.reduce((acc, s) => acc + (Number(s.balance) || 0), 0)
+  );
 
   const addStudent = async (payload) => {
     try {

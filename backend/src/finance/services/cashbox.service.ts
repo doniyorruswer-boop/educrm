@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
-import { AuditAction, TransactionType } from '@prisma/client';
+import { AuditAction, Prisma } from '@prisma/client';
 import { CreateCashboxDto, UpdateCashboxDto, QueryCashboxDto } from '../dto/cashbox.dto';
 import { BranchContext, buildBranchWhere, assertBranchAccess } from '../../auth/branch-access';
 
@@ -13,29 +13,36 @@ export class CashboxService {
   ) {}
 
   async ensureDefaultCashbox(orgId: string, branchId?: string) {
-    const existing = await this.prisma.cashbox.findFirst({
+    const search: Prisma.CashboxFindFirstArgs = {
       where: {
         organizationId: orgId,
         ...(branchId ? { branchId } : {}),
+        isActive: true,
         deletedAt: null,
       },
-    });
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+    };
+    const existing = await this.prisma.cashbox.findFirst(search);
     if (existing) return existing;
 
-    const cashbox = await this.prisma.cashbox.create({
-      data: {
-        organizationId: orgId,
-        branchId: branchId || null,
-        name: 'Asosiy Kassa',
-        code: 'MAIN_CASHBOX',
-        currency: 'UZS',
-        balance: 0,
-        isDefault: true,
-        isActive: true,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      // Parallel first payments must not open a cashbox each.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`cashbox:${orgId}:${branchId || ''}`}))`;
+      const opened = await tx.cashbox.findFirst(search);
+      if (opened) return opened;
+      return tx.cashbox.create({
+        data: {
+          organizationId: orgId,
+          branchId: branchId || null,
+          name: 'Asosiy Kassa',
+          code: 'MAIN_CASHBOX',
+          currency: 'UZS',
+          balance: 0,
+          isDefault: true,
+          isActive: true,
+        },
+      });
     });
-
-    return cashbox;
   }
 
   async findAll(params: QueryCashboxDto & { orgId: string }, branchCtx?: BranchContext) {

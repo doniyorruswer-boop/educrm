@@ -2,7 +2,6 @@
 import Breadcrumb from "@/components/Breadcrumb.vue";
 import AppConfirmModal from "@/components/common/AppConfirmModal.vue";
 import {
-  CLASS_NAMES_LIST,
   DATE_CHIPS,
   DEBT_OPTIONS,
   STAGE_OPTIONS,
@@ -32,6 +31,8 @@ const {
   payingStudent,
   deleteModal,
   bulkDeleteModal,
+  classNames,
+  classFees,
   classOptions,
   filteredStudents,
   pagination,
@@ -139,14 +140,15 @@ const {
     <!-- 6. Modallar -->
     <SchoolStudentCreateModal
       v-model="showCreateModal"
-      :class-names-list="CLASS_NAMES_LIST"
+      :class-names-list="classNames"
+      :class-fees="classFees"
       @submit="handleCreateStudent"
     />
 
     <SchoolStudentEditModal
       v-model="showEditModal"
       :student="editingStudent"
-      :class-names-list="CLASS_NAMES_LIST"
+      :class-names-list="classNames"
       @submit="handleEditStudent"
     />
 

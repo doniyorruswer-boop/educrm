@@ -10,7 +10,7 @@
         <input
           v-model="searchQuery"
           type="text"
-          placeholder="O'quvchi ismi, ID yoki chek raqami..."
+          placeholder="O'quvchi, sinf yoki chek raqami..."
           class="w-full pl-9 pr-3 py-2 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs sm:text-sm outline-none focus:border-primary transition"
           @input="currentPage = 1"
         />
@@ -145,11 +145,15 @@ export default {
       type: Array,
       default: () => [],
     },
+    initialSearch: {
+      type: String,
+      default: "",
+    },
   },
   emits: ["print-receipt"],
   data() {
     return {
-      searchQuery: "",
+      searchQuery: this.initialSearch,
       selectedMethod: "ALL",
       currentPage: 1,
       perPage: 10,
@@ -166,6 +170,7 @@ export default {
         const matchesSearch =
           !q ||
           t.studentName.toLowerCase().includes(q) ||
+          t.className.toLowerCase().includes(q) ||
           String(t.studentId).includes(q) ||
           t.receiptNumber.toLowerCase().includes(q);
         return matchesMethod && matchesSearch;

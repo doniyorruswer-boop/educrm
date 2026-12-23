@@ -33,10 +33,7 @@ export class ModuleGuard implements CanActivate {
       return true;
     }
 
-    const orgId =
-      (request.headers['x-organization-id'] as string) ||
-      (request.headers['x-tenant-id'] as string) ||
-      user.organizationId;
+    const orgId = user.organizationId;
     if (!orgId) {
       throw new ForbiddenException('Tashkilot aniqlanmadi');
     }

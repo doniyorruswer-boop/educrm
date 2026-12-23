@@ -184,7 +184,16 @@ export class BranchesService {
     return restored;
   }
 
-  async assignUserToBranch(branchId: string, userId: string, isDefault = false) {
+  private async assertOwnBranchAndUser(branchId: string, userId: string, organizationId: string) {
+    const [branch, user] = await Promise.all([
+      this.prisma.branch.findFirst({ where: { id: branchId, organizationId } }),
+      this.prisma.user.findFirst({ where: { id: userId, organizationId } }),
+    ]);
+    if (!branch || !user) throw new NotFoundException("Filial yoki xodim topilmadi");
+  }
+
+  async assignUserToBranch(branchId: string, userId: string, orgId: string, isDefault = false) {
+    await this.assertOwnBranchAndUser(branchId, userId, orgId);
     return this.prisma.userBranch.upsert({
       where: {
         userId_branchId: { userId, branchId },
@@ -194,7 +203,8 @@ export class BranchesService {
     });
   }
 
-  async removeUserFromBranch(branchId: string, userId: string) {
+  async removeUserFromBranch(branchId: string, userId: string, orgId: string) {
+    await this.assertOwnBranchAndUser(branchId, userId, orgId);
     return this.prisma.userBranch.delete({
       where: {
         userId_branchId: { userId, branchId },
@@ -202,9 +212,9 @@ export class BranchesService {
     });
   }
 
-  async getUserBranches(userId: string) {
+  async getUserBranches(userId: string, orgId: string) {
     return this.prisma.userBranch.findMany({
-      where: { userId },
+      where: { userId, branch: { organizationId: orgId } },
       include: { branch: true },
     });
   }

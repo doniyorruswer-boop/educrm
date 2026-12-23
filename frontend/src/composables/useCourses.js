@@ -31,7 +31,7 @@ export function useCourses() {
 
   const averagePrice = computed(() => {
     if (!courses.value.length) return 0;
-    const sum = courses.value.reduce((acc, c) => acc + (c.price || 0), 0);
+    const sum = courses.value.reduce((acc, c) => acc + (Number(c.price) || 0), 0);
     return Math.round(sum / courses.value.length);
   });
 

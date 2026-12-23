@@ -1,12 +1,13 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { BranchContext, buildBranchWhere, buildLinkedBranchWhere } from '../../auth/branch-access';
 import { CreateActivityDto, QueryActivityDto } from '../dto/activity.dto';
 
 @Injectable()
 export class ActivitiesService {
   constructor(private prisma: PrismaService) {}
 
-  async findAll(params: QueryActivityDto & { orgId: string }) {
+  async findAll(params: QueryActivityDto & { orgId: string }, branchCtx: BranchContext) {
     const leadWhere = params.leadId ? { leadId: params.leadId } : {};
     const customerWhere = params.customerId ? { customerId: params.customerId } : {};
     const userWhere = params.userId ? { userId: params.userId } : {};
@@ -15,6 +16,7 @@ export class ActivitiesService {
     return this.prisma.activity.findMany({
       where: {
         organizationId: params.orgId,
+        ...buildLinkedBranchWhere(branchCtx),
         ...leadWhere,
         ...customerWhere,
         ...userWhere,
@@ -27,17 +29,17 @@ export class ActivitiesService {
     });
   }
 
-  async create(data: CreateActivityDto, orgId: string, userId?: string) {
+  async create(data: CreateActivityDto, orgId: string, branchCtx: BranchContext, userId?: string) {
     if (data.leadId) {
       const lead = await this.prisma.lead.findFirst({
-        where: { id: data.leadId, organizationId: orgId, deletedAt: null },
+        where: { id: data.leadId, organizationId: orgId, deletedAt: null, ...buildBranchWhere(branchCtx) },
       });
       if (!lead) throw new BadRequestException('Lid topilmadi yoki ushbu tashkilotga tegishli emas');
     }
 
     if (data.customerId) {
       const customer = await this.prisma.customer.findFirst({
-        where: { id: data.customerId, organizationId: orgId, deletedAt: null },
+        where: { id: data.customerId, organizationId: orgId, deletedAt: null, ...buildBranchWhere(branchCtx) },
       });
       if (!customer) throw new BadRequestException('Mijoz topilmadi yoki ushbu tashkilotga tegishli emas');
     }

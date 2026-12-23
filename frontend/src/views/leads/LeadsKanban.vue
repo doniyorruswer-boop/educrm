@@ -1078,7 +1078,7 @@
             accept=".xlsx, .csv, .xls"
             title="Excel yoki CSV faylni shu yerga tortib keling"
             subtitle="Faqat .xlsx, .csv, .xls fayllar qabul qilinadi (maksimal 10 MB)"
-            @change="onFileChanged"
+            @change="(file) => (importedFile = file)"
           />
         </div>
       </template>
@@ -1173,7 +1173,11 @@ import FormInput from "@/components/FormInput.vue";
 import FormSelect from "@/components/FormSelect.vue";
 import StudentWizardModal from "@/components/students/StudentWizardModal.vue";
 import { formatPhone, formatUZS } from "@/helper/formatters";
+import { importLeads } from "@/services/lead-import.service";
 import { useTenantStore } from "@/store/tenant";
+import { isBrowserOnly } from "@/utils/browser-only";
+import { mergeServerLeads } from "@/utils/merge-server-leads";
+import toast from "@/utils/toast";
 
 const DEFAULT_COURSES = [
   { id: "c-front", name: "Frontend Dasturlash (Vue / React)", price: 900000 },
@@ -1241,7 +1245,8 @@ export default {
       dateFrom: "",
       dateTo: "",
       selectedStages: [],
-      importedFileName: "",
+      importedFile: null,
+      isImporting: false,
       selectedLead: null,
       draggedItem: null,
       draggedFromColId: null,
@@ -1488,7 +1493,6 @@ export default {
     async fetchData() {
       this.loading = true;
       const currentType = this.tenantStore.businessType || "COURSE_CENTER";
-      const currentOrgId = this.tenantStore.organization?.id || this.tenantStore.activeOrgId;
       const storageKey = `educrm_leads_store_${currentType}`;
       const colStorageKey = `educrm_pipeline_cols_${currentType}`;
 
@@ -1550,7 +1554,7 @@ export default {
 
         const [coursesRes, leadsRes, groupsRes] = await Promise.all([
           coursesApi.getAll().catch(() => []),
-          leadsApi.getAll({ orgId: currentOrgId, type: currentType }).catch(() => []),
+          leadsApi.getAll().catch(() => null),
           groupsApi.getAll().catch(() => []),
         ]);
         this.courses = coursesRes || [];
@@ -1571,68 +1575,8 @@ export default {
           currentLeads = [];
         }
 
-        // Merge backend DB leads for this profile
-        const rawDbLeads = Array.isArray(leadsRes) ? leadsRes : [];
-        for (const dbL of rawDbLeads) {
-          const text = `${dbL.notes || ""} ${dbL.courseName || ""} ${dbL.type || ""}`.toLowerCase();
-          let belongsToCurrent = false;
-          if (
-            dbL.organizationId &&
-            currentOrgId &&
-            String(dbL.organizationId) === String(currentOrgId)
-          )
-            belongsToCurrent = true;
-          else if (dbL.organization && dbL.organization.businessType === currentType)
-            belongsToCurrent = true;
-          else if (dbL.type === currentType || dbL.businessType === currentType)
-            belongsToCurrent = true;
-          else if (
-            this.isSchool &&
-            (text.includes("sinf") ||
-              text.includes("maktab") ||
-              text.includes("school") ||
-              text.includes("type:school"))
-          )
-            belongsToCurrent = true;
-          else if (
-            this.isKindergarten &&
-            (text.includes("guruh") ||
-              text.includes("bog'cha") ||
-              text.includes("yosh") ||
-              text.includes("mittivoy") ||
-              text.includes("kichkintoy") ||
-              text.includes("type:kindergarten"))
-          )
-            belongsToCurrent = true;
-          else if (
-            !this.isSchool &&
-            !this.isKindergarten &&
-            (text.includes("kurs") ||
-              text.includes("fullstack") ||
-              text.includes("frontend") ||
-              text.includes("python") ||
-              text.includes("ielts") ||
-              text.includes("type:course_center"))
-          )
-            belongsToCurrent = true;
-          else if (!dbL.organizationId && currentType === "COURSE_CENTER") belongsToCurrent = true;
-
-          if (belongsToCurrent) {
-            const existingIdx = currentLeads.findIndex(
-              (l) => String(l.id) === String(dbL.id) || (dbL.phone && l.phone === dbL.phone)
-            );
-            if (existingIdx !== -1) {
-              currentLeads[existingIdx] = {
-                ...currentLeads[existingIdx],
-                ...dbL,
-                stage: currentLeads[existingIdx].stage || dbL.status,
-                status: currentLeads[existingIdx].status || dbL.status,
-              };
-            } else {
-              currentLeads.unshift(dbL);
-            }
-          }
-        }
+        // Server javob bermasa, brauzerdagi nusxa ko'rsatiladi
+        if (leadsRes) currentLeads = mergeServerLeads(currentLeads, leadsRes);
 
         try {
           localStorage.setItem(storageKey, JSON.stringify(currentLeads));
@@ -1655,7 +1599,7 @@ export default {
         this.leads = currentLeads.map((l) => {
           let rawStage = String(l.stage || l.status || "NEW").trim();
           let st = stageMap[rawStage.toLowerCase()] || rawStage.toUpperCase();
-          if (!["NEW", "CONTACTED", "NO_ANSWER", "TRIAL_BOOKED", "ENROLLED"].includes(st)) {
+          if (!["NEW", "CONTACTED", "NO_ANSWER", "TRIAL_BOOKED", "ENROLLED", "LOST"].includes(st)) {
             st = "NEW";
           }
           return {
@@ -1672,11 +1616,17 @@ export default {
                 : null,
           };
         });
+        this.showLostColumn();
       } catch (err) {
         console.error("Lidlarni olishda xatolik:", err);
       } finally {
         this.loading = false;
       }
+    },
+    showLostColumn() {
+      const isShown = this.pipelineColumns.some((c) => c.id === "LOST");
+      if (isShown || !this.leads.some((l) => l.stage === "LOST")) return;
+      this.pipelineColumns.push({ id: "LOST", title: "Yo'qotilgan", badgeColor: "bg-gray-500" });
     },
     onDragStart(item, colId) {
       this.draggedItem = item;
@@ -1725,17 +1675,21 @@ export default {
       }
     },
     async moveLeadToStage(item, toColId) {
+      const previousStage = item.stage;
       item.stage = toColId;
       item.status = toColId;
       const currentType = this.tenantStore.businessType || "COURSE_CENTER";
       try {
-        await leadsApi.update(item.id, { status: toColId }).catch(() => {});
+        if (!isBrowserOnly(item.id)) await leadsApi.update(item.id, { status: toColId });
         this.alertMessage = `Lid (${item.fullName}) "${this.getStageTitle(toColId)}" bosqichiga o'tkazildi!`;
         try {
           localStorage.setItem(`educrm_leads_store_${currentType}`, JSON.stringify(this.leads));
         } catch (e) {}
       } catch (e) {
         console.error(e);
+        item.stage = previousStage;
+        item.status = previousStage;
+        toast.error("Lid bosqichi saqlanmadi. Qayta urinib ko'ring");
       }
     },
     openAddLeadModal() {
@@ -1798,10 +1752,10 @@ export default {
               Number(this.newLead.amount) ||
               (this.isSchool ? 3200000 : this.isKindergarten ? 1800000 : undefined),
             notes: notes.trim(),
-            organizationId: orgId,
           });
         } catch (apiErr) {
           console.warn("Backendga saqlashda ogohlantirish, lokal saqlanmoqda:", apiErr);
+          toast.error("Lid serverga saqlanmadi, hozircha faqat shu brauzerda turibdi");
         }
 
         const customAmount =
@@ -1862,7 +1816,7 @@ export default {
           amount: "",
           notes: "",
         };
-        this.alertMessage = "Yangi lid muvaffaqiyatli saqlandi!";
+        if (created) this.alertMessage = "Yangi lid muvaffaqiyatli saqlandi!";
       } catch (err) {
         alert(err.message || "Lidni saqlashda xatolik");
       }
@@ -1930,13 +1884,15 @@ export default {
         const payload = {
           fullName,
           phone: this.editForm.phone,
-          courseId: this.editForm.courseId || undefined,
+          courseId: this.courses.find((c) => c.id === this.editForm.courseId)?.id,
           source: this.editForm.source || undefined,
           status: this.editForm.status,
           amount: !this.isKindergarten ? Number(this.editForm.amount) || undefined : undefined,
           notes,
         };
-        const updated = await leadsApi.update(this.editForm.id, payload).catch(() => ({}));
+        const updated = isBrowserOnly(this.editForm.id)
+          ? {}
+          : await leadsApi.update(this.editForm.id, payload);
         const idx = this.leads.findIndex((l) => l.id === this.editForm.id);
         if (idx !== -1) {
           this.leads[idx] = {
@@ -1965,7 +1921,8 @@ export default {
         }
         this.alertMessage = `Lid (${fullName}) muvaffaqiyatli tahrirlandi!`;
       } catch (err) {
-        alert(err.message || "Tahrirlashda xatolik");
+        console.error(err);
+        toast.error("O'zgarishlar saqlanmadi. Qayta urinib ko'ring");
       }
     },
     promptDeleteLead(lead) {
@@ -1984,7 +1941,7 @@ export default {
       const name = this.leadToDelete.fullName || "Lid";
       const finalReason = this.deleteReason || "Ko'rsatilmadi";
       try {
-        await leadsApi.delete(id).catch(() => {});
+        if (!isBrowserOnly(id)) await leadsApi.delete(id);
         this.leads = this.leads.filter((l) => l.id !== id);
         const currentType = this.tenantStore.businessType || "COURSE_CENTER";
         try {
@@ -1996,12 +1953,12 @@ export default {
         }
         this.leadToDelete = null;
       } catch (err) {
-        alert(err.message || "Lidni o'chirishda xatolik yuz berdi");
+        console.error(err);
+        toast.error("Lid o'chirilmadi. Qayta urinib ko'ring");
       }
     },
     openConvertModal(lead) {
       this.selectedLead = lead;
-      this.convertingLeadId = lead?.id || null;
       if (this.$refs.studentWizard) {
         this.$refs.studentWizard.open(lead);
       }
@@ -2013,41 +1970,17 @@ export default {
       const currentType = this.tenantStore.businessType || "COURSE_CENTER";
       const storageKey = `educrm_leads_store_${currentType}`;
 
-      const paymentAmount =
-        student.amount !== undefined && student.amount !== null && student.amount !== ""
-          ? Number(student.amount)
-          : student.initialPayment !== undefined &&
-              student.initialPayment !== null &&
-              student.initialPayment !== ""
-            ? Number(student.initialPayment)
-            : undefined;
-
-      const leadIdToUpdate = this.convertingLeadId || this.selectedLead?.id || student.leadId;
-      const found = this.leads.find(
-        (l) =>
-          (leadIdToUpdate && String(l.id) === String(leadIdToUpdate)) ||
-          (student.phone && l.phone === student.phone) ||
-          (student.firstName && l.fullName?.toLowerCase().includes(student.firstName.toLowerCase()))
-      );
-
+      const found = this.leads.find((l) => String(l.id) === String(student.leadId));
       if (found) {
         found.stage = "ENROLLED";
         found.status = "ENROLLED";
-        if (paymentAmount !== undefined) {
-          found.amount = paymentAmount;
+        if (student.amount !== undefined) {
+          found.amount = student.amount;
         }
-        await leadsApi
-          .update(found.id, {
-            status: "ENROLLED",
-            amount: paymentAmount,
-          })
-          .catch(() => {});
-      }
-      if (this.selectedLead) {
-        this.selectedLead.stage = "ENROLLED";
-        this.selectedLead.status = "ENROLLED";
-        if (paymentAmount !== undefined) {
-          this.selectedLead.amount = paymentAmount;
+        if (!isBrowserOnly(found.id)) {
+          await leadsApi
+            .update(found.id, { status: "ENROLLED", amount: student.amount })
+            .catch(() => toast.error("O'quvchi qabul qilindi, lekin lid bosqichi saqlanmadi"));
         }
       }
 
@@ -2057,7 +1990,6 @@ export default {
 
       this.leads = [...this.leads];
       this.selectedLead = null;
-      this.convertingLeadId = null;
     },
 
     // 1. CUSTOM SEASON MODAL HANDLERS
@@ -2219,43 +2151,29 @@ export default {
 
     // 4. IMPORT & EXPORT
     openImportModal() {
-      this.importedFileName = "";
+      this.importedFile = null;
       if (this.$refs.importModal) {
         this.$refs.importModal.isOpen = true;
       }
     },
-    onFileSelected(e) {
-      const file = e.target.files[0];
-      if (file) {
-        this.importedFileName = file.name;
-      }
-    },
-    onFileChanged(file) {
-      if (file) {
-        this.importedFileName = file.name;
-      } else {
-        this.importedFileName = "";
-      }
-    },
-    submitImportFile() {
-      if (!this.importedFileName) {
-        alert("Iltimos, avval fayl tanlang!");
+    async submitImportFile() {
+      if (!this.importedFile) {
+        toast.warning("Avval faylni tanlang");
         return;
       }
-      this.leads.unshift({
-        id: "imp-" + Date.now(),
-        fullName: "Jasur Bekmurodov (Import)",
-        phone: "+998909998877",
-        source: "Excel Import",
-        stage: "NEW",
-        status: "NEW",
-        amount: this.isSchool ? 3200000 : 700000,
-        notes: "Excel fayldan yuklangan",
-      });
-      if (this.$refs.importModal) {
+      if (this.isImporting) return;
+      this.isImporting = true;
+      try {
+        const { added, skipped } = await importLeads(this.importedFile);
         this.$refs.importModal.isOpen = false;
+        this.alertMessage = `${added} ta lid qo'shildi`;
+        if (skipped) toast.warning(skipped, "Ba'zi qatorlar o'tkazib yuborildi");
+        await this.fetchData();
+      } catch (err) {
+        toast.error(err.message);
+      } finally {
+        this.isImporting = false;
       }
-      this.alertMessage = "Fayldagi lidlar muvaffaqiyatli import qilindi!";
     },
     downloadImportTemplate() {
       const csvContent =

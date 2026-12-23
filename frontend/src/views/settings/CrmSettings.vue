@@ -1563,10 +1563,8 @@ export default {
     // NOTIFICATIONS & JOBS INTEGRATION
     async loadNotificationsTab() {
       try {
-        const res = await notificationsApi.getAll({ limit: 20 });
-        if (res && (res.data || Array.isArray(res))) {
-          this.notificationsList = res.data || res;
-        }
+        const { items } = await notificationsApi.getAll();
+        this.notificationsList = items.slice(0, 20);
       } catch (err) {
         console.warn(err);
       }
@@ -1590,10 +1588,7 @@ export default {
     async loadJobsTab() {
       this.loadingJobs = true;
       try {
-        const res = await jobsApi.getAll({ limit: 20 });
-        if (res && (res.data || Array.isArray(res))) {
-          this.jobsList = res.data || res;
-        }
+        this.jobsList = (await jobsApi.getAll()).slice(0, 20);
       } catch (err) {
         console.warn(err);
       } finally {
@@ -1672,8 +1667,8 @@ export default {
           id: String(Date.now()),
           ...this.tierForm,
           createdAt: new Date().toLocaleDateString("uz-UZ", {
-            day: "numeric",
-            month: "short",
+            day: "2-digit",
+            month: "2-digit",
             year: "numeric",
           }),
         });
@@ -1710,8 +1705,8 @@ export default {
           id: String(Date.now()),
           ...this.tagForm,
           createdAt: new Date().toLocaleDateString("uz-UZ", {
-            day: "numeric",
-            month: "short",
+            day: "2-digit",
+            month: "2-digit",
             year: "numeric",
           }),
         });
@@ -1750,8 +1745,8 @@ export default {
           ...this.sourceForm,
           iconColor: "text-primary",
           createdAt: new Date().toLocaleDateString("uz-UZ", {
-            day: "numeric",
-            month: "short",
+            day: "2-digit",
+            month: "2-digit",
             year: "numeric",
           }),
         });
@@ -1786,8 +1781,8 @@ export default {
         id: String(Date.now()),
         ...this.pipelineForm,
         createdAt: new Date().toLocaleDateString("uz-UZ", {
-          day: "numeric",
-          month: "short",
+          day: "2-digit",
+          month: "2-digit",
           year: "numeric",
         }),
       });
@@ -1850,8 +1845,8 @@ export default {
           id: String(Date.now()),
           ...this.sipForm,
           createdAt: new Date().toLocaleDateString("uz-UZ", {
-            day: "numeric",
-            month: "short",
+            day: "2-digit",
+            month: "2-digit",
             year: "numeric",
           }),
         });

@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
+import { PUBLIC_USER_SELECT } from "../constants";
 import { AuditService } from "../audit/audit.service";
 import { AuditAction, Prisma } from "@prisma/client";
 import { CreateLessonDto, UpdateLessonDto, QueryLessonDto } from "./dto/lesson.dto";
@@ -81,7 +82,7 @@ export class LessonsService {
         group: {
           include: {
             course: true,
-            teacher: true,
+            teacher: { select: PUBLIC_USER_SELECT },
             room: true,
             enrollments: {
               where: { isActive: true },

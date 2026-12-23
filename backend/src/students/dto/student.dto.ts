@@ -194,7 +194,7 @@ export class CreateStudentDto {
   @ApiPropertyOptional({ description: 'O\'quvchi holati', enum: StudentStatus, default: StudentStatus.ACTIVE })
   @IsEnum(StudentStatus)
   @IsOptional()
-  status?: StudentStatus = StudentStatus.ACTIVE;
+  status?: StudentStatus;
 
   @ApiPropertyOptional({ description: 'Qo\'shimcha dinamik maydonlar', type: Object })
   @IsObject()

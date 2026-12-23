@@ -1,19 +1,23 @@
-import {
-  Injectable,
-  NotFoundException,
-  BadRequestException,
-  ForbiddenException,
-} from "@nestjs/common";
+import { Injectable, NotFoundException, BadRequestException } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
 import { AuditService } from "../../audit/audit.service";
 import { CashboxService } from "./cashbox.service";
-import { AuditAction, TransactionType, PaymentMethod } from "@prisma/client";
+import {
+  AuditAction,
+  Expense,
+  PaymentMethod,
+  PayrollStatus,
+  Prisma,
+  TransactionType,
+} from "@prisma/client";
 import {
   CreateExpenseDto,
   UpdateExpenseDto,
   CreateExpenseCategoryDto,
   QueryExpenseDto,
 } from "../dto/expense.dto";
+import { dateRange } from "../../common/date-range";
+import { lockRow, moveCash, recordExpense, Tx } from "../ledger";
 import { BranchContext, buildBranchWhere, assertBranchAccess } from "../../auth/branch-access";
 
 @Injectable()
@@ -53,11 +57,6 @@ export class ExpensesService {
     const cashboxWhere = params.cashboxId ? { cashboxId: params.cashboxId } : {};
     const categoryWhere = params.categoryId ? { categoryId: params.categoryId } : {};
 
-    const dateWhere: { date?: { gte?: Date; lte?: Date } } = {};
-    if (params.startDate) dateWhere.date = { gte: new Date(params.startDate) };
-    if (params.endDate)
-      dateWhere.date = { ...(dateWhere.date || {}), lte: new Date(params.endDate) };
-
     return this.prisma.expense.findMany({
       where: {
         organizationId: params.orgId,
@@ -65,7 +64,7 @@ export class ExpensesService {
         ...branchWhere,
         ...cashboxWhere,
         ...categoryWhere,
-        ...dateWhere,
+        date: dateRange(params.startDate, params.endDate),
       },
       include: {
         category: true,
@@ -102,13 +101,7 @@ export class ExpensesService {
         throw new BadRequestException("Filial topilmadi yoki ushbu tashkilotga tegishli emas");
     }
 
-    if (data.categoryId) {
-      const cat = await this.prisma.expenseCategory.findFirst({
-        where: { id: data.categoryId, organizationId: orgId, deletedAt: null },
-      });
-      if (!cat)
-        throw new BadRequestException("Kategoriya topilmadi yoki ushbu tashkilotga tegishli emas");
-    }
+    await this.assertCategory(data.categoryId, orgId);
 
     let cashboxId = data.cashboxId;
     if (cashboxId) {
@@ -125,46 +118,21 @@ export class ExpensesService {
       cashboxId = defaultCashbox.id;
     }
 
-    const expense = await this.prisma.$transaction(async (tx) => {
-      const exp = await tx.expense.create({
-        data: {
-          organizationId: orgId,
-          branchId: data.branchId || null,
-          cashboxId,
-          categoryId: data.categoryId || null,
-          title: data.title,
-          amount,
-          date: data.date ? new Date(data.date) : new Date(),
-          payee: data.payee || null,
-          paymentMethod: data.paymentMethod || PaymentMethod.CASH,
-          receiptUrl: data.receiptUrl || null,
-          notes: data.notes || null,
-        },
-        include: { category: true, cashbox: true },
-      });
-
-      // Update cashbox balance atomically at DB level and record transaction
-      const updatedCashbox = await tx.cashbox.update({
-        where: { id: cashboxId },
-        data: { balance: { decrement: amount } },
-      });
-
-      await tx.transaction.create({
-        data: {
-          organizationId: orgId,
-          branchId: data.branchId || null,
-          cashboxId,
-          expenseId: exp.id,
-          type: TransactionType.EXPENSE,
-          amount: -amount,
-          balanceAfter: updatedCashbox.balance,
-          description: `Xarajat: ${exp.title}`,
-          date: exp.date,
-        },
-      });
-
-      return exp;
-    });
+    const expense = await this.prisma.$transaction((tx) =>
+      recordExpense(tx, {
+        organizationId: orgId,
+        branchId: data.branchId || null,
+        cashboxId,
+        categoryId: data.categoryId || null,
+        title: data.title,
+        amount,
+        date: data.date ? new Date(data.date) : new Date(),
+        payee: data.payee || null,
+        paymentMethod: data.paymentMethod || PaymentMethod.CASH,
+        receiptUrl: data.receiptUrl || null,
+        notes: data.notes || null,
+      })
+    );
 
     await this.auditService.log({
       organizationId: orgId,
@@ -193,13 +161,22 @@ export class ExpensesService {
     if (!existing)
       throw new NotFoundException("Xarajat topilmadi yoki ushbu filialga kirish huquqi yo'q");
 
-    const updated = await this.prisma.expense.update({
-      where: { id },
-      data: {
-        ...data,
-        amount: data.amount !== undefined ? Number(data.amount) : undefined,
-        date: data.date ? new Date(data.date) : undefined,
-      },
+    await this.assertCategory(data.categoryId, orgId);
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const current = await this.lockExpense(tx, id);
+      if (data.amount !== undefined && !current.amount.eq(data.amount)) {
+        if (await tx.payroll.count({ where: { expenseId: id } })) {
+          throw new BadRequestException(
+            "Oylik summasini xarajatdan o'zgartirib bo'lmaydi: xarajatni o'chirib, oylikni qayta to'lang"
+          );
+        }
+        await this.correctCash(tx, current, current.amount.minus(data.amount), "tuzatildi");
+      }
+      return tx.expense.update({
+        where: { id },
+        data: { ...data, date: data.date ? new Date(data.date) : undefined },
+      });
     });
 
     await this.auditService.log({
@@ -224,9 +201,14 @@ export class ExpensesService {
     if (!existing)
       throw new NotFoundException("Xarajat topilmadi yoki ushbu filialga kirish huquqi yo'q");
 
-    const deleted = await this.prisma.expense.update({
-      where: { id },
-      data: { deletedAt: new Date() },
+    const deleted = await this.prisma.$transaction(async (tx) => {
+      const current = await this.lockExpense(tx, id);
+      await this.correctCash(tx, current, current.amount, "bekor qilindi");
+      await tx.payroll.updateMany({
+        where: { expenseId: id },
+        data: { status: PayrollStatus.CANCELLED },
+      });
+      return tx.expense.update({ where: { id }, data: { deletedAt: new Date() } });
     });
 
     await this.auditService.log({
@@ -241,5 +223,34 @@ export class ExpensesService {
     });
 
     return deleted;
+  }
+
+  private async assertCategory(id: string | undefined, orgId: string) {
+    if (!id) return;
+    const category = await this.prisma.expenseCategory.findFirst({
+      where: { id, organizationId: orgId, deletedAt: null },
+    });
+    if (!category)
+      throw new BadRequestException("Kategoriya topilmadi yoki ushbu tashkilotga tegishli emas");
+  }
+
+  private async lockExpense(tx: Tx, id: string) {
+    await lockRow(tx, "Expense", id);
+    const expense = await tx.expense.findUniqueOrThrow({ where: { id } });
+    if (expense.deletedAt) throw new NotFoundException("Xarajat allaqachon o'chirilgan");
+    return expense;
+  }
+
+  private async correctCash(tx: Tx, expense: Expense, amount: Prisma.Decimal, what: string) {
+    // Old payroll expenses were saved without a cashbox, so there is nothing to correct for them.
+    if (!expense.cashboxId) return;
+    await moveCash(tx, expense.cashboxId, {
+      organizationId: expense.organizationId,
+      branchId: expense.branchId,
+      expenseId: expense.id,
+      type: TransactionType.EXPENSE,
+      amount,
+      description: `Xarajat ${what}: ${expense.title}`,
+    });
   }
 }

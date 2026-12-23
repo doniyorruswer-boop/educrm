@@ -7,6 +7,8 @@ import { STORAGE_KEYS } from "@/constants/storage.constants";
 import { setPrimaryColor } from "@/helper/theme";
 import { safeJsonParse } from "@/utils/storage";
 
+import { useAuthStore } from "./auth";
+
 export const useTenantStore = defineStore("tenant", {
   state: () => ({
     isSetupCompleted: localStorage.getItem(STORAGE_KEYS.IS_SETUP_COMPLETED) === "true",
@@ -42,7 +44,6 @@ export const useTenantStore = defineStore("tenant", {
       groupLabel: "Guruh",
       courseLabel: "Kurs",
     }),
-    integrations: {},
     loading: false,
   }),
 
@@ -95,63 +96,31 @@ export const useTenantStore = defineStore("tenant", {
       }
     },
 
+    // The server decides which tenant is open; the browser only remembers its answer.
+    applyTenant(res) {
+      this.isSetupCompleted = Boolean(res.isSetupCompleted);
+      this.businessType = res.businessType || "COURSE_CENTER";
+      this.organization = res.organization;
+      this.enabledModules = res.enabledModules || this.enabledModules;
+      this.features = { ...this.features, ...res.features };
+      this.terminology = { ...this.terminology, ...res.terminology };
+      if (res.organization.primaryColor) {
+        setPrimaryColor(res.organization.primaryColor);
+      }
+
+      localStorage.setItem(STORAGE_KEYS.IS_SETUP_COMPLETED, String(this.isSetupCompleted));
+      localStorage.setItem(STORAGE_KEYS.BUSINESS_TYPE, this.businessType);
+      localStorage.setItem(STORAGE_KEYS.ORGANIZATION, JSON.stringify(this.organization));
+      localStorage.setItem(STORAGE_KEYS.ENABLED_MODULES, JSON.stringify(this.enabledModules));
+      localStorage.setItem(STORAGE_KEYS.TERMINOLOGY, JSON.stringify(this.terminology));
+    },
+
     async fetchTenantConfig() {
+      if (!localStorage.getItem(STORAGE_KEYS.TOKEN)) return;
       this.loading = true;
       try {
-        const [statusRes, orgsRes] = await Promise.allSettled([
-          setupApi.getStatus(),
-          setupApi.getOrganizations(),
-        ]);
-
-        if (orgsRes.status === "fulfilled" && Array.isArray(orgsRes.value)) {
-          this.organizations = orgsRes.value;
-          localStorage.setItem(STORAGE_KEYS.ORGANIZATIONS, JSON.stringify(orgsRes.value));
-        }
-
-        // Check if user already explicitly selected a businessType / organization in localStorage
-        const savedBusinessType = localStorage.getItem(STORAGE_KEYS.BUSINESS_TYPE);
-        const savedOrg = safeJsonParse(localStorage.getItem(STORAGE_KEYS.ORGANIZATION), null);
-
-        if (statusRes.status === "fulfilled" && statusRes.value) {
-          const res = statusRes.value;
-          this.isSetupCompleted = Boolean(res.isSetupCompleted);
-
-          // PRESERVE user selected branch/type across refresh
-          if (savedBusinessType) {
-            this.businessType = savedBusinessType;
-          } else {
-            this.businessType = res.businessType || "COURSE_CENTER";
-          }
-
-          if (savedOrg && savedOrg.name) {
-            this.organization = savedOrg;
-          } else if (res.organization) {
-            this.organization = res.organization;
-          }
-
-          if (this.organization?.primaryColor) {
-            setPrimaryColor(this.organization.primaryColor);
-          }
-
-          if (Array.isArray(res.enabledModules)) {
-            this.enabledModules = res.enabledModules;
-          }
-          if (res.features) {
-            this.features = { ...this.features, ...res.features };
-          }
-          if (res.terminology) {
-            this.terminology = { ...this.terminology, ...res.terminology };
-          }
-          if (res.integrations) {
-            this.integrations = res.integrations;
-          }
-
-          localStorage.setItem(STORAGE_KEYS.IS_SETUP_COMPLETED, String(this.isSetupCompleted));
-          localStorage.setItem(STORAGE_KEYS.BUSINESS_TYPE, this.businessType);
-          localStorage.setItem(STORAGE_KEYS.ORGANIZATION, JSON.stringify(this.organization));
-          localStorage.setItem(STORAGE_KEYS.ENABLED_MODULES, JSON.stringify(this.enabledModules));
-          localStorage.setItem(STORAGE_KEYS.TERMINOLOGY, JSON.stringify(this.terminology));
-        }
+        const [status] = await Promise.all([setupApi.getStatus(), this.fetchOrganizations()]);
+        if (status?.organization) this.applyTenant(status);
       } catch (err) {
         console.warn("Tenant konfiguratsiyasini yuklashda xatolik:", err.message);
       } finally {
@@ -162,40 +131,10 @@ export const useTenantStore = defineStore("tenant", {
     async switchOrganization(orgId) {
       this.loading = true;
       try {
-        const matched = this.organizations.find((o) => o.id === orgId);
-        if (matched) {
-          this.organization = matched;
-          this.businessType = matched.businessType || "COURSE_CENTER";
-          if (matched.primaryColor) {
-            setPrimaryColor(matched.primaryColor);
-          }
-          localStorage.setItem(STORAGE_KEYS.BUSINESS_TYPE, this.businessType);
-          localStorage.setItem(STORAGE_KEYS.ORGANIZATION, JSON.stringify(this.organization));
-        }
-
-        const res = await setupApi.switchOrganization(orgId).catch(() => null);
-        if (res && res.organization) {
-          this.organization = res.organization;
-          this.businessType = res.businessType || this.businessType;
-          this.enabledModules = res.enabledModules || this.enabledModules;
-          this.features = res.features || this.features;
-          this.terminology = res.terminology || this.terminology;
-          this.integrations = res.integrations || this.integrations;
-
-          if (res.organization.primaryColor) {
-            setPrimaryColor(res.organization.primaryColor);
-          }
-
-          localStorage.setItem(STORAGE_KEYS.BUSINESS_TYPE, this.businessType);
-          localStorage.setItem(STORAGE_KEYS.ORGANIZATION, JSON.stringify(this.organization));
-          localStorage.setItem(STORAGE_KEYS.ENABLED_MODULES, JSON.stringify(this.enabledModules));
-          localStorage.setItem(STORAGE_KEYS.TERMINOLOGY, JSON.stringify(this.terminology));
-
-          return res;
-        }
-      } catch (err) {
-        console.error("Tashkilotni almashtirishda xatolik:", err);
-        throw err;
+        const res = await setupApi.switchOrganization(orgId);
+        useAuthStore().setAuth({ token: res.accessToken, refreshToken: res.refreshToken });
+        this.applyTenant(res);
+        return res;
       } finally {
         this.loading = false;
       }
@@ -206,9 +145,7 @@ export const useTenantStore = defineStore("tenant", {
       try {
         const res = await setupApi.initialize(setupData);
         if (res && res.success) {
-          if (res.accessToken) {
-            localStorage.setItem(STORAGE_KEYS.TOKEN, res.accessToken);
-          }
+          useAuthStore().setAuth({ token: res.accessToken, refreshToken: res.refreshToken });
           this.isSetupCompleted = true;
           this.businessType = setupData.businessType;
           this.organization = res.organization || {

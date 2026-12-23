@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsOptional, IsEmail, IsEnum, IsNumber, Min } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsEmail, IsEnum, IsNumber, Matches, Min } from 'class-validator';
 import { EmploymentType, SalaryType, EmployeeStatus, PayrollStatus, PaymentMethod } from '@prisma/client';
 
 export class CreateEmployeeDto {
@@ -122,8 +122,7 @@ export class CreatePayrollDto {
   @IsNotEmpty()
   employeeId: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: "Oy 2026-09 ko'rinishida bo'lishi kerak" })
   period: string; // e.g. "2026-09"
 
   @IsNumber()

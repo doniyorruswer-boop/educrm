@@ -19,6 +19,7 @@ describe("JobsService (Unit Tests)", () => {
         findUnique: jest.fn(),
         findMany: jest.fn(),
         update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
     };
 

@@ -18,6 +18,8 @@ import { ModuleGuard } from "../../auth/module.guard";
 import { RequirePermissions } from "../../auth/permissions.decorator";
 import { RequireModule } from "../../auth/module.decorator";
 import { CurrentTenant } from "../../auth/tenant.decorator";
+import { CurrentBranch } from "../../auth/branch.decorator";
+import { BranchContext } from "../../auth/branch-access";
 import { CreateTaskDto, UpdateTaskDto, QueryTaskDto } from "../dto/task.dto";
 
 @UseGuards(JwtAuthGuard, ModuleGuard, PermissionsGuard)
@@ -28,14 +30,22 @@ export class TasksController {
 
   @Get()
   @RequirePermissions("crm.view")
-  findAll(@CurrentTenant() orgId: string, @Query() query: QueryTaskDto) {
-    return this.tasksService.findAll({ ...query, orgId });
+  findAll(
+    @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
+    @Query() query: QueryTaskDto
+  ) {
+    return this.tasksService.findAll({ ...query, orgId }, branchCtx);
   }
 
   @Get(":id")
   @RequirePermissions("crm.view")
-  findOne(@Param("id") id: string, @CurrentTenant() orgId: string) {
-    return this.tasksService.findOne(id, orgId);
+  findOne(
+    @Param("id") id: string,
+    @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext
+  ) {
+    return this.tasksService.findOne(id, orgId, branchCtx);
   }
 
   @Post()
@@ -43,9 +53,10 @@ export class TasksController {
   create(
     @Body() body: CreateTaskDto,
     @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
     @Request() req: AuthenticatedRequest
   ) {
-    return this.tasksService.create(body, orgId, req.user?.id);
+    return this.tasksService.create(body, orgId, branchCtx, req.user?.id);
   }
 
   @Put(":id")
@@ -54,9 +65,10 @@ export class TasksController {
     @Param("id") id: string,
     @Body() body: UpdateTaskDto,
     @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
     @Request() req: AuthenticatedRequest
   ) {
-    return this.tasksService.update(id, body, orgId, req.user?.id);
+    return this.tasksService.update(id, body, orgId, branchCtx, req.user?.id);
   }
 
   @Post(":id/complete")
@@ -64,9 +76,10 @@ export class TasksController {
   complete(
     @Param("id") id: string,
     @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
     @Request() req: AuthenticatedRequest
   ) {
-    return this.tasksService.complete(id, orgId, req.user?.id);
+    return this.tasksService.complete(id, orgId, branchCtx, req.user?.id);
   }
 
   @Delete(":id")
@@ -74,9 +87,10 @@ export class TasksController {
   remove(
     @Param("id") id: string,
     @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
     @Request() req: AuthenticatedRequest
   ) {
-    return this.tasksService.remove(id, orgId, req.user?.id);
+    return this.tasksService.remove(id, orgId, branchCtx, req.user?.id);
   }
 
   @Post(":id/restore")
@@ -84,8 +98,9 @@ export class TasksController {
   restore(
     @Param("id") id: string,
     @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
     @Request() req: AuthenticatedRequest
   ) {
-    return this.tasksService.restore(id, orgId, req.user?.id);
+    return this.tasksService.restore(id, orgId, branchCtx, req.user?.id);
   }
 }

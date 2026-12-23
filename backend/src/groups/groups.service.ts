@@ -5,9 +5,11 @@ import {
   ForbiddenException,
 } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
+import { PUBLIC_USER_SELECT } from "../constants";
 import { AuditService } from "../audit/audit.service";
 import { GroupStatus, LessonDays, AuditAction } from "@prisma/client";
 import { BranchContext, buildBranchWhere, assertBranchAccess } from "../auth/branch-access";
+import { enrollStudent } from "./enrollment";
 import { UpdateGroupDto } from "./dto/group.dto";
 
 @Injectable()
@@ -190,7 +192,7 @@ export class GroupsService {
       },
       include: {
         course: true,
-        teacher: true,
+        teacher: { select: PUBLIC_USER_SELECT },
         room: true,
         organization: true,
       },
@@ -375,49 +377,9 @@ export class GroupsService {
       );
     }
 
-    // Capacity validation: if room has limited capacity, verify active enrollments
-    if (group.roomId) {
-      const room = await this.prisma.room.findUnique({ where: { id: group.roomId } });
-      if (room && room.capacity > 0) {
-        const currentActiveCount = await this.prisma.groupEnrollment.count({
-          where: { groupId, isActive: true, studentId: { not: studentId } },
-        });
-        if (currentActiveCount >= room.capacity) {
-          throw new BadRequestException(
-            `Guruh xonasi sig'imi (${room.capacity} nafar) to'lgan. Yangi o'quvchi qo'shib bo'lmaydi`
-          );
-        }
-      }
-    }
-
-    const enrollment = await this.prisma.groupEnrollment.upsert({
-      where: {
-        groupId_studentId: {
-          groupId,
-          studentId,
-        },
-      },
-      update: { isActive: true },
-      create: {
-        groupId,
-        studentId,
-      },
-      include: {
-        student: true,
-      },
-    });
-
-    // Record Enrollment History
-    await this.prisma.enrollmentHistory.create({
-      data: {
-        studentId,
-        groupId,
-        action: "ENROLLED",
-        reason: reason || "Guruhga qabul qilindi",
-      },
-    });
-
-    return enrollment;
+    return this.prisma.$transaction((tx) =>
+      enrollStudent(tx, group, studentId, reason || "Guruhga qabul qilindi")
+    );
   }
 
   async removeStudent(
@@ -442,24 +404,14 @@ export class GroupsService {
     if (!student)
       throw new NotFoundException("O'quvchi topilmadi yoki ushbu tashkilotga tegishli emas");
 
-    const deleted = await this.prisma.groupEnrollment.delete({
-      where: {
-        groupId_studentId: {
-          groupId,
-          studentId,
-        },
-      },
-    });
-
-    // Record Enrollment History
-    await this.prisma.enrollmentHistory.create({
-      data: {
-        studentId,
-        groupId,
-        action: "DROPPED",
-        reason: reason || "Guruhdan chiqarildi",
-      },
-    });
+    const [deleted] = await this.prisma.$transaction([
+      this.prisma.groupEnrollment.delete({
+        where: { groupId_studentId: { groupId, studentId } },
+      }),
+      this.prisma.enrollmentHistory.create({
+        data: { studentId, groupId, action: "DROPPED", reason: reason || "Guruhdan chiqarildi" },
+      }),
+    ]);
 
     return deleted;
   }
@@ -514,21 +466,6 @@ export class GroupsService {
       );
     }
 
-    // Capacity validation on target group
-    if (targetGroup.roomId) {
-      const room = await this.prisma.room.findUnique({ where: { id: targetGroup.roomId } });
-      if (room && room.capacity > 0) {
-        const currentActiveCount = await this.prisma.groupEnrollment.count({
-          where: { groupId: targetGroupId, isActive: true, studentId: { not: studentId } },
-        });
-        if (currentActiveCount >= room.capacity) {
-          throw new BadRequestException(
-            `Maqsad guruhi xonasi sig'imi (${room.capacity} nafar) to'lgan. O'quvchini ko'chirib bo'lmaydi`
-          );
-        }
-      }
-    }
-
     const result = await this.prisma.$transaction(async (tx) => {
       // 1. Remove/deactivate from source group
       await tx.groupEnrollment.deleteMany({
@@ -536,37 +473,21 @@ export class GroupsService {
       });
 
       // 2. Add to target group
-      const newEnrollment = await tx.groupEnrollment.upsert({
-        where: {
-          groupId_studentId: {
-            groupId: targetGroupId,
-            studentId,
-          },
-        },
-        update: { isActive: true },
-        create: {
-          groupId: targetGroupId,
-          studentId,
-        },
-        include: { student: true },
-      });
+      const newEnrollment = await enrollStudent(
+        tx,
+        targetGroup,
+        studentId,
+        reason || `${sourceGroup.name}dan ko'chirib kelindi`,
+        "TRANSFERRED"
+      );
 
-      // 3. Record EnrollmentHistory for both source and target
+      // 3. The source group keeps its own history record
       await tx.enrollmentHistory.create({
         data: {
           studentId,
           groupId: sourceGroupId,
           action: "TRANSFERRED",
           reason: reason || `${targetGroup.name}ga ko'chirildi`,
-        },
-      });
-
-      await tx.enrollmentHistory.create({
-        data: {
-          studentId,
-          groupId: targetGroupId,
-          action: "TRANSFERRED",
-          reason: reason || `${sourceGroup.name}dan ko'chirib kelindi`,
         },
       });
 

@@ -6,7 +6,8 @@ import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { InvoiceStatus } from "@prisma/client";
 import { CreateInvoiceDto } from "../dto/invoice.dto";
 
-type MockPrisma = Record<string, Record<string, jest.Mock>>;
+type MockPrisma = Record<"invoice" | "branch" | "student" | "customer", Record<string, jest.Mock>> &
+  Record<"$executeRaw" | "$transaction", jest.Mock>;
 type MockAudit = Record<string, jest.Mock>;
 
 describe("InvoicesService (Unit Tests)", () => {
@@ -30,6 +31,8 @@ describe("InvoicesService (Unit Tests)", () => {
       customer: {
         findFirst: jest.fn(),
       },
+      $executeRaw: jest.fn(),
+      $transaction: jest.fn((callback) => callback(prisma)),
     };
 
     auditService = {

@@ -30,6 +30,8 @@ export const UI_MESSAGES = {
   AUTH_INVALID_CREDENTIALS: "Email yoki parol noto'g'ri",
   TOKEN_NOT_RECEIVED: "Token olinmadi",
   LOGOUT_ERROR: "Logout API xatoligi:",
+  LOAD_ERROR: "Ma'lumot yuklanmadi. Birozdan keyin sahifani yangilang",
+  LOAD_NETWORK_ERROR: "Ma'lumot yuklanmadi. Internetni tekshirib, sahifani yangilang",
   NETWORK_ERROR: "Server bilan aloqa uzildi. Iltimos, internetingizni tekshiring.",
 };
 

@@ -1,25 +1,37 @@
 import { computed, onMounted, ref } from "vue";
 
-import {
-  addSchoolStudent,
-  deleteSchoolStudent,
-  loadSchoolStudents,
-  recordStudentPayment,
-  syncSchoolStudentsWithBackend,
-  updateSchoolStudent,
-} from "@/api/schoolStudentsData";
-import { CLASS_NAMES_LIST } from "@/components/school/students/constants";
+import { groupsApi } from "@/api/services";
+import { schoolStudentService } from "@/services/school-student.service";
+import { isBrowserOnly } from "@/utils/browser-only";
+import { downloadCsv } from "@/utils/download-csv";
 import toast from "@/utils/toast";
 
 import { useConfirmModal } from "./useConfirmModal";
 import { useFormatters } from "./useFormatters";
 import { usePagination } from "./usePagination";
+import { useStudentEnrollment } from "./useStudentEnrollment";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Tezkor sana tugmasi tanlagan davrning birinchi kuni. */
+function periodStart(chip) {
+  const now = new Date();
+  const [year, month, day] = [now.getFullYear(), now.getMonth(), now.getDate()];
+  return {
+    TODAY: new Date(year, month, day),
+    THIS_WEEK: new Date(year, month, day - ((now.getDay() + 6) % 7)),
+    THIS_MONTH: new Date(year, month, 1),
+    THIS_YEAR: new Date(year, 0, 1),
+  }[chip];
+}
 
 export function useSchoolStudents() {
   const { formatMoney } = useFormatters();
 
   // 1. Asosiy Ro'yxat Holati
   const studentsList = ref([]);
+  const classes = ref([]);
+  const isSaving = ref(false);
   const selectedStudentIds = ref([]);
 
   // 2. Filtrlar Holati
@@ -41,8 +53,12 @@ export function useSchoolStudents() {
   const deleteModal = useConfirmModal();
   const bulkDeleteModal = useConfirmModal();
 
+  const classNames = computed(() => classes.value.map(({ name }) => name));
+  const classFees = computed(() =>
+    Object.fromEntries(classes.value.map(({ name, course }) => [name, Number(course?.price || 0)]))
+  );
   const classOptions = computed(() =>
-    CLASS_NAMES_LIST.map((c) => ({ label: `${c} sinf`, value: c }))
+    classNames.value.map((name) => ({ label: name, value: name }))
   );
 
   // 4. Filtrlangan Ma'lumotlar
@@ -54,7 +70,7 @@ export function useSchoolStudents() {
       list = list.filter(
         (s) =>
           s.fullName.toLowerCase().includes(q) ||
-          (s.phone && s.phone.replace(/\D/g, "").includes(q)) ||
+          (/\d/.test(q) && s.phone.replace(/\D/g, "").includes(q.replace(/\D/g, ""))) ||
           (s.parentName && s.parentName.toLowerCase().includes(q))
       );
     }
@@ -73,7 +89,11 @@ export function useSchoolStudents() {
       list = list.filter((s) => (s.debt || 0) === 0);
     }
 
-    return list;
+    const isCustom = activeDateChip.value === "CUSTOM";
+    const from = isCustom ? customDateFrom.value : periodStart(activeDateChip.value);
+    const to = isCustom && customDateTo.value ? Date.parse(customDateTo.value) + DAY_MS : Infinity;
+    if (from) list = list.filter((s) => new Date(s.createdAt) >= new Date(from));
+    return list.filter((s) => Date.parse(s.createdAt) < to);
   });
 
   // Composable Pagination
@@ -86,42 +106,78 @@ export function useSchoolStudents() {
       searchQuery.value ||
       selectedClass.value !== "ALL" ||
       selectedStage.value !== "ALL" ||
-      selectedDebtFilter.value !== "ALL"
+      selectedDebtFilter.value !== "ALL" ||
+      activeDateChip.value !== "ALL"
     )
   );
 
   // 5. Harakatlar va Metodlar
-  function fetchStudents() {
-    studentsList.value = loadSchoolStudents();
-  }
-
-  async function syncBackend() {
+  async function fetchStudents() {
     try {
-      const synced = await syncSchoolStudentsWithBackend();
-      if (Array.isArray(synced) && synced.length > 0) {
-        studentsList.value = synced;
-      }
+      [studentsList.value, classes.value] = await Promise.all([
+        schoolStudentService.getAll(),
+        groupsApi.getAll(),
+      ]);
     } catch (err) {
-      console.warn("Backenddan o'quvchilarni sinxronlashda xatolik:", err);
+      console.error("[useSchoolStudents] Error fetching students:", err);
     }
   }
 
-  function handleCreateStudent(payload) {
-    const created = addSchoolStudent(payload);
-    fetchStudents();
-    toast.success(`${created.fullName} muvaffaqiyatli qo'shildi!`, "Yangi o'quvchi");
+  /** Oyna faqat server qabul qilgach yopiladi: xatoda kiritilgan ma'lumot yo'qolmaydi. */
+  async function save(action, modal, message, title) {
+    if (isSaving.value) return;
+    isSaving.value = true;
+    try {
+      await action();
+      modal.value = false;
+      toast.success(message, title);
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      isSaving.value = false;
+    }
+    await fetchStudents();
   }
 
-  function handleEditStudent(payload) {
-    updateSchoolStudent(payload.id, payload);
-    fetchStudents();
-    toast.success("O'quvchi ma'lumotlari yangilandi!", "Muvaffaqiyatli");
+  const classIdOf = (form) => classes.value.find(({ name }) => name === form.className)?.id ?? "";
+
+  let enrollment = useStudentEnrollment();
+  async function createStudent(form) {
+    const student = schoolStudentService.toPayload(form);
+    const existing = await enrollment.findExisting(student.phone);
+    if (existing) {
+      throw new Error(`Bu telefon raqami ${existing.lastName} ${existing.firstName} nomida bor`);
+    }
+    await enrollment.enroll({ student, groupId: classIdOf(form), payment: null });
+    enrollment = useStudentEnrollment();
   }
 
-  function handlePaymentConfirm(payload) {
-    recordStudentPayment(payload.studentId, payload.amount, payload.paymentType);
-    fetchStudents();
-    toast.success(`${formatMoney(payload.amount)} to'lov qabul qilindi!`, "To'lov");
+  function handleCreateStudent(form) {
+    const message = `${form.fullName} muvaffaqiyatli qo'shildi!`;
+    return save(() => createStudent(form), showCreateModal, message, "Yangi o'quvchi");
+  }
+
+  async function updateStudent(form) {
+    if (!isBrowserOnly(form.id)) {
+      const row = studentsList.value.find(({ id }) => id === form.id);
+      return schoolStudentService.update(row, form, classIdOf(form));
+    }
+    await createStudent(form);
+    schoolStudentService.forgetUnsent(form.id);
+  }
+
+  function handleEditStudent(form) {
+    const message = "O'quvchi ma'lumotlari yangilandi!";
+    return save(() => updateStudent(form), showEditModal, message, "Muvaffaqiyatli");
+  }
+
+  function handlePaymentConfirm({ studentId, amount, paymentType }) {
+    return save(
+      () => schoolStudentService.pay(studentId, Number(amount), paymentType),
+      showPaymentModal,
+      `${formatMoney(amount)} to'lov qabul qilindi!`,
+      "To'lov"
+    );
   }
 
   function openEditModal(st) {
@@ -138,25 +194,29 @@ export function useSchoolStudents() {
     deleteModal.open(st);
   }
 
-  function executeDelete() {
-    deleteModal.executeConfirm((st) => {
-      if (st) {
-        deleteSchoolStudent(st.id);
-        fetchStudents();
-        toast.success(`${st.fullName} tizimdan o'chirildi.`, "O'chirildi");
-      }
-    });
+  async function executeDelete() {
+    const student = deleteModal.targetItem.value;
+    const message = `${student.fullName} tizimdan o'chirildi.`;
+    await save(
+      () => schoolStudentService.remove(student.id),
+      deleteModal.isOpen,
+      message,
+      "O'chirildi"
+    );
   }
 
-  function executeBulkDelete() {
-    bulkDeleteModal.executeConfirm((ids) => {
-      if (ids && ids.length > 0) {
-        ids.forEach((id) => deleteSchoolStudent(id));
-        selectedStudentIds.value = [];
-        fetchStudents();
-        toast.success(`${ids.length} ta o'quvchi o'chirildi.`, "Ommaviy o'chirish");
-      }
-    });
+  async function removeAll(ids) {
+    const results = await Promise.allSettled(ids.map(schoolStudentService.remove));
+    const failed = ids.filter((_, i) => results[i].status === "rejected");
+    selectedStudentIds.value = failed;
+    if (failed.length)
+      throw new Error(`${ids.length} ta o'quvchidan ${failed.length} tasi o'chirilmadi`);
+  }
+
+  async function executeBulkDelete() {
+    const ids = [...selectedStudentIds.value];
+    const message = `${ids.length} ta o'quvchi o'chirildi.`;
+    await save(() => removeAll(ids), bulkDeleteModal.isOpen, message, "Ommaviy o'chirish");
   }
 
   function resetAllFilters() {
@@ -185,39 +245,16 @@ export function useSchoolStudents() {
       Telefon: s.phone,
       OylikTolv: s.monthlyFee,
       Qarzdorlik: s.debt,
-      OtaOnasi: s.parentName || "",
-      OtaOnasiTel: s.parentPhone || "",
+      OtaOnasi: s.parentName,
+      OtaOnasiTel: s.parentPhone,
       Holati: s.status,
     }));
 
-    const headers = Object.keys(rows[0] || {}).join(",");
-    const csvContent = rows
-      .map((r) =>
-        Object.values(r)
-          .map((v) => `"${v}"`)
-          .join(",")
-      )
-      .join("\n");
-    const blob = new Blob(["\uFEFF" + headers + "\n" + csvContent], {
-      type: "text/csv;charset=utf-8;",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute(
-      "download",
-      `Maktab_Oquvchilari_${new Date().toISOString().slice(0, 10)}.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCsv(`Maktab_Oquvchilari_${new Date().toISOString().slice(0, 10)}.csv`, rows);
     toast.success("Excel ro'yxat muvaffaqiyatli yuklab olindi!", "Eksport");
   }
 
-  onMounted(() => {
-    fetchStudents();
-    syncBackend();
-  });
+  onMounted(fetchStudents);
 
   return {
     studentsList,
@@ -236,6 +273,8 @@ export function useSchoolStudents() {
     payingStudent,
     deleteModal,
     bulkDeleteModal,
+    classNames,
+    classFees,
     classOptions,
     filteredStudents,
     pagination,

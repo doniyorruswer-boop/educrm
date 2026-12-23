@@ -8,11 +8,14 @@ import {
   Optional,
 } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
+import { PUBLIC_USER_SELECT } from "../constants";
 import { AuditService } from "../audit/audit.service";
 import { WorkflowService } from "../workflow/workflow.service";
 import { SubscriptionsService } from "../subscriptions/subscriptions.service";
 import { StudentStatus, AuditAction, AttendanceStatus, Prisma } from "@prisma/client";
 import { BranchContext, buildBranchWhere, assertBranchAccess } from "../auth/branch-access";
+import { sumNetPayments } from "../finance/ledger";
+import { enrollStudent } from "../groups/enrollment";
 import { CreateStudentDto, UpdateStudentDto } from "./dto/student.dto";
 
 @Injectable()
@@ -76,7 +79,7 @@ export class StudentsService {
             where: { isActive: true },
             include: {
               group: {
-                include: { course: true, teacher: true },
+                include: { course: true, teacher: { select: PUBLIC_USER_SELECT } },
               },
             },
           },
@@ -116,7 +119,7 @@ export class StudentsService {
         enrollments: {
           include: {
             group: {
-              include: { course: true, teacher: true, room: true },
+              include: { course: true, teacher: { select: PUBLIC_USER_SELECT }, room: true },
             },
           },
         },
@@ -152,19 +155,7 @@ export class StudentsService {
       data.branchId = targetBranchId;
     }
 
-    // Cross-tenant & cross-branch check: if initialGroupId is passed, verify group belongs to this tenant and branch
-    if (data.initialGroupId) {
-      const group = await this.prisma.group.findFirst({
-        where: { id: data.initialGroupId, organizationId: orgId, deletedAt: null },
-      });
-      if (!group)
-        throw new BadRequestException("Guruh topilmadi yoki ushbu tashkilotga tegishli emas");
-      if (targetBranchId && group.branchId && targetBranchId !== group.branchId) {
-        throw new BadRequestException(
-          "O'quvchining filiali tanlangan guruh filiali bilan mos kelmadi"
-        );
-      }
-    }
+    const group = await this.findTargetGroup(data.initialGroupId, orgId, targetBranchId);
 
     // Check if a student with this phone already exists in this organization
     const existing = await this.prisma.student.findFirst({
@@ -179,63 +170,45 @@ export class StudentsService {
     }
 
     if (existing && existing.deletedAt !== null) {
-      const updated = await this.prisma.student.update({
-        where: { id: existing.id },
-        data: {
-          firstName: data.firstName || existing.firstName,
-          lastName: data.lastName || existing.lastName,
-          email: data.email || existing.email,
-          passportNumber: data.passportNumber || existing.passportNumber,
-          pinfl: data.pinfl || existing.pinfl,
-          gender: data.gender || existing.gender,
-          birthDate: data.birthDate ? new Date(data.birthDate) : existing.birthDate,
-          level: data.level || existing.level,
-          studyDays: data.studyDays || existing.studyDays,
-          studyLanguages: data.studyLanguages || existing.studyLanguages,
-          contactTime: data.contactTime || existing.contactTime,
-          contractNumber: data.contractNumber || existing.contractNumber,
-          region: data.region || existing.region,
-          city: data.city || existing.city,
-          address: data.address || existing.address,
-          workplace: data.workplace || existing.workplace,
-          source: data.source || existing.source,
-          parentName: data.parentName || existing.parentName,
-          parentPhone: data.parentPhone || existing.parentPhone,
-          parentEmail: data.parentEmail || existing.parentEmail,
-          notes: data.notes || existing.notes,
-          status: data.status || StudentStatus.ACTIVE,
-          customFields:
-            data.customFields !== undefined
-              ? (data.customFields as unknown as Prisma.InputJsonValue)
-              : (existing.customFields as unknown as Prisma.InputJsonValue | undefined),
-          deletedAt: null,
-        },
-      });
-
-      if (data.initialGroupId) {
-        await this.prisma.groupEnrollment.upsert({
-          where: {
-            groupId_studentId: {
-              groupId: data.initialGroupId,
-              studentId: existing.id,
-            },
-          },
-          update: { isActive: true },
-          create: {
-            groupId: data.initialGroupId,
-            studentId: existing.id,
-          },
-        });
-
-        await this.prisma.enrollmentHistory.create({
+      const updated = await this.prisma.$transaction(async (tx) => {
+        const restored = await tx.student.update({
+          where: { id: existing.id },
           data: {
-            studentId: existing.id,
-            groupId: data.initialGroupId,
-            action: "ENROLLED",
-            reason: "Tizimga qayta tiklandi va guruhga yozildi",
+            firstName: data.firstName || existing.firstName,
+            lastName: data.lastName || existing.lastName,
+            email: data.email || existing.email,
+            passportNumber: data.passportNumber || existing.passportNumber,
+            pinfl: data.pinfl || existing.pinfl,
+            gender: data.gender || existing.gender,
+            birthDate: data.birthDate ? new Date(data.birthDate) : existing.birthDate,
+            level: data.level || existing.level,
+            studyDays: data.studyDays || existing.studyDays,
+            studyLanguages: data.studyLanguages || existing.studyLanguages,
+            contactTime: data.contactTime || existing.contactTime,
+            contractNumber: data.contractNumber || existing.contractNumber,
+            region: data.region || existing.region,
+            city: data.city || existing.city,
+            address: data.address || existing.address,
+            workplace: data.workplace || existing.workplace,
+            source: data.source || existing.source,
+            parentName: data.parentName || existing.parentName,
+            parentPhone: data.parentPhone || existing.parentPhone,
+            parentEmail: data.parentEmail || existing.parentEmail,
+            notes: data.notes || existing.notes,
+            status: data.status || StudentStatus.ACTIVE,
+            customFields:
+              data.customFields !== undefined
+                ? (data.customFields as unknown as Prisma.InputJsonValue)
+                : (existing.customFields as unknown as Prisma.InputJsonValue | undefined),
+            branchId: targetBranchId || existing.branchId,
+            deletedAt: null,
           },
         });
-      }
+        if (group) {
+          await enrollStudent(tx, group, restored.id, "Tizimga qayta tiklandi va guruhga yozildi");
+        }
+        return restored;
+      });
 
       await this.auditService.log({
         organizationId: orgId,
@@ -277,7 +250,8 @@ export class StudentsService {
                 phone: parent.phone || `p-${createdStudent.id}`,
               },
             },
-            update: { fullName: parent.fullName || "" },
+            // Another child may share this parent: a new form must not rename them.
+            update: { deletedAt: null },
             create: {
               organizationId: orgId,
               fullName: parent.fullName || "",
@@ -315,7 +289,8 @@ export class StudentsService {
               phone: parentPhone,
             },
           },
-          update: { fullName: studentData.parentName || "Ota-onasi" },
+          // Another child may share this parent: a new form must not rename them.
+          update: { deletedAt: null },
           create: {
             organizationId: orgId,
             fullName: studentData.parentName || "Ota-onasi",
@@ -340,22 +315,8 @@ export class StudentsService {
         });
       }
 
-      if (initialGroupId) {
-        await tx.groupEnrollment.create({
-          data: {
-            groupId: initialGroupId,
-            studentId: createdStudent.id,
-          },
-        });
-
-        await tx.enrollmentHistory.create({
-          data: {
-            studentId: createdStudent.id,
-            groupId: initialGroupId,
-            action: "ENROLLED",
-            reason: "Yangi talaba guruhga qabul qilindi",
-          },
-        });
+      if (group) {
+        await enrollStudent(tx, group, createdStudent.id, "Yangi talaba guruhga qabul qilindi");
       }
 
       return createdStudent;
@@ -393,6 +354,21 @@ export class StudentsService {
     return student;
   }
 
+  private async findTargetGroup(id: string | undefined, orgId: string, branchId?: string | null) {
+    if (!id) return null;
+    const group = await this.prisma.group.findFirst({
+      where: { id, organizationId: orgId, deletedAt: null },
+    });
+    if (!group)
+      throw new BadRequestException("Guruh topilmadi yoki ushbu tashkilotga tegishli emas");
+    if (branchId && group.branchId && branchId !== group.branchId) {
+      throw new BadRequestException(
+        "O'quvchining filiali tanlangan guruh filiali bilan mos kelmadi"
+      );
+    }
+    return group;
+  }
+
   async update(
     id: string,
     data: UpdateStudentDto,
@@ -413,47 +389,23 @@ export class StudentsService {
       data.branchId = targetBranchId;
     }
 
-    if (data.initialGroupId) {
-      const group = await this.prisma.group.findFirst({
-        where: { id: data.initialGroupId, organizationId: orgId, deletedAt: null },
-      });
-      if (!group)
-        throw new BadRequestException("Guruh topilmadi yoki ushbu tashkilotga tegishli emas");
-      if (targetBranchId && group.branchId && targetBranchId !== group.branchId) {
-        throw new BadRequestException(
-          "O'quvchining filiali tanlangan guruh filiali bilan mos kelmadi"
-        );
-      }
-    }
+    const group = await this.findTargetGroup(data.initialGroupId, orgId, targetBranchId);
 
     const { initialGroupId, parents, ...studentData } = data;
-    const student = await this.prisma.student.update({
-      where: { id },
-      data: {
-        ...studentData,
-        birthDate: studentData.birthDate ? new Date(studentData.birthDate) : undefined,
-        enrolledDate: studentData.enrolledDate ? new Date(studentData.enrolledDate) : undefined,
-        customFields: studentData.customFields
-          ? (studentData.customFields as unknown as Prisma.InputJsonValue)
-          : undefined,
-      },
-    });
-
-    if (initialGroupId) {
-      await this.prisma.groupEnrollment.upsert({
-        where: {
-          groupId_studentId: {
-            groupId: initialGroupId,
-            studentId: id,
-          },
-        },
-        update: { isActive: true },
-        create: {
-          groupId: initialGroupId,
-          studentId: id,
+    const student = await this.prisma.$transaction(async (tx) => {
+      if (group) await enrollStudent(tx, group, id, "Guruhga qabul qilindi");
+      return tx.student.update({
+        where: { id },
+        data: {
+          ...studentData,
+          birthDate: studentData.birthDate ? new Date(studentData.birthDate) : undefined,
+          enrolledDate: studentData.enrolledDate ? new Date(studentData.enrolledDate) : undefined,
+          customFields: studentData.customFields
+            ? (studentData.customFields as unknown as Prisma.InputJsonValue)
+            : undefined,
         },
       });
-    }
+    });
 
     await this.auditService.log({
       organizationId: orgId,
@@ -624,7 +576,7 @@ export class StudentsService {
         enrollments: {
           include: {
             group: {
-              include: { course: true, teacher: true },
+              include: { course: true, teacher: { select: PUBLIC_USER_SELECT } },
             },
           },
         },
@@ -634,7 +586,6 @@ export class StudentsService {
           orderBy: { date: "desc" },
         },
         invoices: true,
-        payments: true,
       },
     });
 
@@ -662,7 +613,7 @@ export class StudentsService {
         : 0;
 
     const totalInvoiced = student.invoices.reduce((sum, inv) => sum + Number(inv.totalAmount), 0);
-    const totalPaid = student.payments.reduce((sum, p) => sum + Number(p.amount), 0);
+    const totalPaid = await sumNetPayments(this.prisma, { studentId: id });
 
     return {
       student: {

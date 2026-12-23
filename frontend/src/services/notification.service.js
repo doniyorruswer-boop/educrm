@@ -6,8 +6,7 @@ import { notificationsApi } from "@/api/services";
 export const notificationService = {
   async getAll(params = {}) {
     try {
-      const data = await notificationsApi.getAll(params);
-      return Array.isArray(data) ? data : [];
+      return (await notificationsApi.getAll(params)).items;
     } catch (err) {
       console.error("[NotificationService.getAll] Error fetching notifications:", err);
       return [];

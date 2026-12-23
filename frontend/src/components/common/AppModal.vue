@@ -2,6 +2,7 @@
 import { Icon } from "@iconify/vue";
 
 import AppButton from "@/components/common/AppButton.vue";
+import { trapTab } from "@/utils/trap-tab";
 
 let _uid = 0;
 
@@ -68,7 +69,7 @@ export default {
     },
     btnText: {
       type: String,
-      default: "Show Modal",
+      default: "",
     },
     btnIcon: {
       type: String,
@@ -116,7 +117,7 @@ export default {
       return this.maxWidth || this.width || "max-w-lg";
     },
     shouldShowButton() {
-      if (this.hideButton) return false;
+      if (this.hideButton || !this.btnText) return false;
       // Agar modelValue uzatilgan bo'lsa, tugma tashqaridan boshqariladi
       return this.modelValue === undefined;
     },
@@ -144,8 +145,20 @@ export default {
     modelValue(newVal) {
       this.internalOpen = newVal;
     },
+    async isOpen(isOpen) {
+      if (!isOpen) {
+        this.opener?.focus();
+        return;
+      }
+      this.opener = document.activeElement;
+      await this.$nextTick();
+      if (!this.$refs.dialog.contains(document.activeElement)) this.$refs.dialog.focus();
+    },
   },
   methods: {
+    trapTab(event) {
+      trapTab(event, this.$refs.dialog);
+    },
     close() {
       this.isOpen = false;
     },
@@ -175,8 +188,15 @@ export default {
         >
           <div :class="modalWidthClass" class="container mx-auto my-auto py-6">
             <div
-              class="modal bg-white border dark:border-gray-600 dark:bg-gray-800 w-full shadow-2xl rounded-md overflow-hidden font-lexend"
+              ref="dialog"
+              role="dialog"
+              aria-modal="true"
+              :aria-label="title"
+              tabindex="-1"
+              class="modal bg-white border dark:border-gray-600 dark:bg-gray-800 w-full shadow-2xl rounded-md overflow-hidden font-lexend outline-none"
               @click.stop
+              @keydown.esc.stop="close"
+              @keydown.tab="trapTab"
             >
               <!-- Modal Head -->
               <div v-if="!hideHeader" class="modal-head p-5 border-b dark:border-gray-700">
@@ -210,6 +230,7 @@ export default {
 
                   <button
                     type="button"
+                    aria-label="Yopish"
                     class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition p-1.5 rounded-md hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer shrink-0"
                     @click="close"
                   >

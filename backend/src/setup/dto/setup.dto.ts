@@ -1,4 +1,12 @@
-import { IsString, IsNotEmpty, IsOptional, IsEnum, IsArray, IsObject } from "class-validator";
+import {
+  IsString,
+  IsNotEmpty,
+  IsOptional,
+  IsEnum,
+  IsArray,
+  IsObject,
+  MinLength,
+} from "class-validator";
 import { BusinessType } from "@prisma/client";
 
 export class InitializeSetupDto {
@@ -64,10 +72,20 @@ export class InitializeSetupDto {
 
   @IsString()
   @IsOptional()
+  @MinLength(6)
   adminPassword?: string;
 }
 
 export class UpdateConfigDto {
+  @IsString()
+  @IsNotEmpty()
+  @IsOptional()
+  organizationName?: string;
+
+  @IsString()
+  @IsOptional()
+  primaryColor?: string;
+
   @IsEnum(BusinessType)
   @IsOptional()
   businessType?: BusinessType;

@@ -1,9 +1,14 @@
 import { Test, TestingModule } from "@nestjs/testing";
 import { EmployeesService } from "./employees.service";
+import { CashboxService } from "../finance/services/cashbox.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { EmploymentType, SalaryType, EmployeeStatus, PayrollStatus } from "@prisma/client";
 
-type MockPrisma = Record<string, Record<string, jest.Mock>>;
+type MockPrisma = Record<
+  "employee" | "expenseCategory" | "expense" | "payroll" | "cashbox" | "transaction",
+  Record<string, jest.Mock>
+> &
+  Record<"$queryRaw" | "$transaction", jest.Mock>;
 
 describe("EmployeesService (Unit Tests)", () => {
   let service: EmployeesService;
@@ -42,11 +47,23 @@ describe("EmployeesService (Unit Tests)", () => {
       payroll: {
         create: jest.fn(),
         findMany: jest.fn(),
+        aggregate: jest.fn().mockResolvedValue({ _count: 0, _sum: { baseAmount: null } }),
       },
+      cashbox: { update: jest.fn().mockResolvedValue({ balance: 0 }) },
+      transaction: { create: jest.fn() },
+      $queryRaw: jest.fn(),
+      $transaction: jest.fn((callback) => callback(prisma)),
     };
 
     const module: TestingModule = await Test.createTestingModule({
-      providers: [EmployeesService, { provide: PrismaService, useValue: prisma }],
+      providers: [
+        EmployeesService,
+        { provide: PrismaService, useValue: prisma },
+        {
+          provide: CashboxService,
+          useValue: { ensureDefaultCashbox: jest.fn().mockResolvedValue({ id: "cashbox-1" }) },
+        },
+      ],
     }).compile();
 
     service = module.get<EmployeesService>(EmployeesService);

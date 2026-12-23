@@ -127,6 +127,8 @@
 <script>
 import { Icon } from "@iconify/vue";
 
+import { APP_CONFIG } from "@/config/app.config";
+
 export default {
   name: "AttendanceGrid",
   components: { Icon },
@@ -146,8 +148,7 @@ export default {
   },
   computed: {
     currentMonthName() {
-      const date = new Date(this.currentYear, this.currentMonth, 1);
-      return date.toLocaleDateString("uz-UZ", { month: "long" });
+      return APP_CONFIG.date.months[this.currentMonth];
     },
     daysInMonth() {
       const numDays = new Date(this.currentYear, this.currentMonth + 1, 0).getDate();

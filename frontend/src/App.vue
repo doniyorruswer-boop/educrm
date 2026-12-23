@@ -49,7 +49,13 @@
     </div>
 
     <!-- Global Toast Notifications (vue-sonner) -->
-    <Toaster position="top-right" rich-colors close-button />
+    <Toaster
+      position="top-right"
+      rich-colors
+      close-button
+      :theme="theme"
+      :toast-options="{ class: 'font-lexend' }"
+    />
   </div>
   <!-- End app -->
 </template>
@@ -73,6 +79,7 @@ export default {
       sidebarDark: false,
       sidebar: false,
       scrollbarInstance: null,
+      theme: "light",
     };
   },
   watch: {
@@ -85,13 +92,20 @@ export default {
   },
   mounted() {
     this.initScrollbar();
+    this.syncTheme();
+    this.themeObserver = new MutationObserver(this.syncTheme);
+    this.themeObserver.observe(document.documentElement, { attributeFilter: ["class"] });
   },
   beforeUnmount() {
+    this.themeObserver.disconnect();
     if (this.scrollbarInstance) {
       this.scrollbarInstance.destroy();
     }
   },
   methods: {
+    syncTheme() {
+      this.theme = document.documentElement.classList.contains("dark") ? "dark" : "light";
+    },
     open() {
       this.sidebar = true;
     },

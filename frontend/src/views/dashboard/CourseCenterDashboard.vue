@@ -653,8 +653,8 @@ export default {
       if (!d) return "Bugun";
       const dt = new Date(d);
       return dt.toLocaleDateString("uz-UZ", {
-        month: "short",
-        day: "numeric",
+        month: "2-digit",
+        day: "2-digit",
         hour: "2-digit",
         minute: "2-digit",
       });

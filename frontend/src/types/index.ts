@@ -1,6 +1,7 @@
 export * from "./auth";
 export * from "./common";
 export * from "./course";
+export * from "./custom-field";
 export * from "./finance";
 export * from "./group";
 export * from "./notification";

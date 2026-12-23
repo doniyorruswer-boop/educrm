@@ -32,9 +32,10 @@ export class FinanceController {
   allocatePayment(
     @Body() body: AllocatePaymentDto,
     @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
     @Request() req: AuthenticatedRequest
   ) {
-    return this.financeService.allocatePayment(body, orgId, req.user?.id);
+    return this.financeService.allocatePayment(body, orgId, req.user?.id, branchCtx);
   }
 
   @Post("refund")
@@ -42,8 +43,9 @@ export class FinanceController {
   refundPayment(
     @Body() body: CreateRefundDto,
     @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
     @Request() req: AuthenticatedRequest
   ) {
-    return this.financeService.refundPayment(body, orgId, req.user?.id);
+    return this.financeService.refundPayment(body, orgId, req.user?.id, branchCtx);
   }
 }

@@ -1,48 +1,50 @@
-import { Injectable, BadRequestException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+} from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
-import { JwtService } from "@nestjs/jwt";
 import { AuditService } from "../audit/audit.service";
-import { BusinessType, Role, AuditAction, Prisma } from "@prisma/client";
+import { AuthService } from "../auth/auth.service";
+import {
+  AuditAction,
+  BusinessType,
+  Organization,
+  Prisma,
+  Role,
+  SystemConfig,
+  User,
+} from "@prisma/client";
 import { InitializeSetupDto, UpdateConfigDto } from "./dto/setup.dto";
+import { AuthenticatedUser } from "../types";
 import * as bcrypt from "bcryptjs";
+
+const DEFAULT_MODULES = [
+  "LEADS",
+  "STUDENTS",
+  "GROUPS",
+  "COURSES",
+  "ATTENDANCE",
+  "FINANCE",
+  "SMS",
+  "PAYMENTS",
+];
+
+const asJson = (value: unknown) => value as Prisma.InputJsonValue;
 
 @Injectable()
 export class SetupService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly jwtService: JwtService,
+    private readonly authService: AuthService,
     private readonly auditService: AuditService
   ) {}
 
-  async getStatus() {
-    let org = await this.prisma.organization.findFirst({
-      include: { config: true },
-      orderBy: { createdAt: "asc" },
-    });
-
-    if (!org) {
-      // Seed default multi-tenant organizations if empty
-      await this.seedDemoOrganizations();
-      org = await this.prisma.organization.findFirst({
-        include: { config: true },
-        orderBy: { createdAt: "asc" },
-      });
-    }
-
-    if (!org || !org.isSetupCompleted) {
-      return {
-        isSetupCompleted: false,
-        businessType: BusinessType.COURSE_CENTER,
-        organization: null,
-        enabledModules: [],
-        features: {},
-        terminology: {},
-        integrations: {},
-      };
-    }
-
+  // Integration keys are never part of this answer: every signed-in role reads it.
+  private describe(org: Organization & { config: SystemConfig | null }) {
     return {
-      isSetupCompleted: true,
+      isSetupCompleted: org.isSetupCompleted,
       businessType: org.businessType,
       organization: {
         id: org.id,
@@ -59,36 +61,35 @@ export class SetupService {
       enabledModules: org.config?.enabledModules || [],
       features: org.config?.features || {},
       terminology: org.config?.terminology || {},
-      integrations: org.config?.integrations || {},
     };
   }
 
-  async getOrganizations() {
-    const approvedSlugs = [
-      "educrm-markaziy",
-      "profi-maktab",
-      "yulduzcha-bogcha",
-      "universal-servis",
-    ];
+  async getStatus(orgId?: string | null) {
+    const org =
+      orgId &&
+      (await this.prisma.organization.findUnique({
+        where: { id: orgId },
+        include: { config: true },
+      }));
+    if (org) return this.describe(org);
 
-    let orgs = await this.prisma.organization.findMany({
-      where: {
-        slug: { in: approvedSlugs },
-      },
+    const completed = await this.prisma.organization.count({ where: { isSetupCompleted: true } });
+    return {
+      isSetupCompleted: completed > 0,
+      businessType: BusinessType.COURSE_CENTER,
+      organization: null,
+      enabledModules: [],
+      features: {},
+      terminology: {},
+    };
+  }
+
+  async getOrganizations(user: AuthenticatedUser) {
+    const orgs = await this.prisma.organization.findMany({
+      where: user.role === Role.SUPER_ADMIN ? {} : { id: user.organizationId ?? "" },
       include: { config: true },
       orderBy: { createdAt: "asc" },
     });
-
-    if (orgs.length < approvedSlugs.length) {
-      await this.seedDemoOrganizations();
-      orgs = await this.prisma.organization.findMany({
-        where: {
-          slug: { in: approvedSlugs },
-        },
-        include: { config: true },
-        orderBy: { createdAt: "asc" },
-      });
-    }
 
     return orgs.map((o) => ({
       id: o.id,
@@ -105,176 +106,45 @@ export class SetupService {
     }));
   }
 
-  async switchOrganization(id: string) {
+  async switchOrganization(id: string, user: AuthenticatedUser) {
+    if (user.role !== Role.SUPER_ADMIN) {
+      throw new ForbiddenException("Tashkilotni faqat bosh administrator almashtira oladi");
+    }
     const org = await this.prisma.organization.findUnique({
       where: { id },
       include: { config: true },
     });
-
     if (!org) {
       throw new BadRequestException("Tashkilot topilmadi");
     }
-
-    return {
-      isSetupCompleted: true,
-      businessType: org.businessType,
-      organization: {
-        id: org.id,
-        name: org.name,
-        slug: org.slug,
-        businessType: org.businessType,
-        logo: org.logo,
-        phone: org.phone,
-        address: org.address,
-        primaryColor: org.primaryColor,
-        currency: org.currency,
-        plan: org.plan,
-      },
-      enabledModules: org.config?.enabledModules || [],
-      features: org.config?.features || {},
-      terminology: org.config?.terminology || {},
-      integrations: org.config?.integrations || {},
-    };
+    const account = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    const tokens = await this.authService.generateTokens({ ...account, organizationId: org.id });
+    return { ...this.describe(org), ...tokens };
   }
 
-  async seedDemoOrganizations() {
-    const demoData = [
-      {
-        name: "EduCRM Markaziy O'quv Markazi",
-        slug: "educrm-markaziy",
-        businessType: BusinessType.COURSE_CENTER,
-        phone: "+998901234567",
-        address: "Toshkent sh., Yunusobod t.",
-        primaryColor: "#4F46E5",
-        modules: [
-          "LEADS",
-          "STUDENTS",
-          "GROUPS",
-          "COURSES",
-          "ATTENDANCE",
-          "FINANCE",
-          "SMS",
-          "PAYMENTS",
-        ],
-        features: { contracts: true, trialLessons: true, gradingSystem: false },
-        terminology: {
-          groupLabel: "Guruh",
-          courseLabel: "Kurs",
-          studentLabel: "O'quvchi",
-          teacherLabel: "Mentor",
-        },
-      },
-      {
-        name: "Profi Xususiy Maktabi",
-        slug: "profi-maktab",
-        businessType: BusinessType.SCHOOL,
-        phone: "+998712003040",
-        address: "Toshkent sh., Chilonzor t.",
-        primaryColor: "#059669",
-        modules: ["STUDENTS", "CLASSES", "CONTRACTS", "ATTENDANCE", "FINANCE", "SERVICES", "SMS"],
-        features: {
-          contracts: true,
-          gradingSystem: true,
-          canteenService: true,
-          transportService: true,
-        },
-        terminology: {
-          groupLabel: "Sinf",
-          courseLabel: "Fan",
-          studentLabel: "O'quvchi",
-          teacherLabel: "O'qituvchi",
-        },
-      },
-      {
-        name: "Yulduzcha Bog'chasi",
-        slug: "yulduzcha-bogcha",
-        businessType: BusinessType.KINDERGARTEN,
-        phone: "+998935556677",
-        address: "Toshkent sh., Mirzo Ulugbek t.",
-        primaryColor: "#d97706",
-        modules: ["STUDENTS", "GROUPS", "ATTENDANCE", "FINANCE", "SERVICES", "SMS"],
-        features: { contracts: true, canteenService: true, transportService: false },
-        terminology: {
-          groupLabel: "Guruh",
-          courseLabel: "Mashg'ulot",
-          studentLabel: "Tarbiyalanuvchi",
-          teacherLabel: "Tarbiyachi",
-        },
-      },
-      {
-        name: "Universal Ta'lim Servis",
-        slug: "universal-servis",
-        businessType: BusinessType.COURSE_CENTER,
-        phone: "+998907778899",
-        address: "Toshkent sh., Mirobod t.",
-        primaryColor: "#2563EB",
-        modules: [
-          "LEADS",
-          "STUDENTS",
-          "GROUPS",
-          "COURSES",
-          "ATTENDANCE",
-          "FINANCE",
-          "SMS",
-          "PAYMENTS",
-        ],
-        features: { contracts: true, trialLessons: true, gradingSystem: false },
-        terminology: {
-          groupLabel: "Guruh",
-          courseLabel: "Yo'nalish",
-          studentLabel: "Tinglovchi",
-          teacherLabel: "Instruktor",
-        },
-      },
-    ];
-
-    for (const item of demoData) {
-      const existing = await this.prisma.organization.findFirst({
-        where: { slug: item.slug },
-      });
-
-      if (!existing) {
-        const org = await this.prisma.organization.create({
-          data: {
-            name: item.name,
-            slug: item.slug,
-            businessType: item.businessType,
-            phone: item.phone,
-            address: item.address,
-            primaryColor: item.primaryColor,
-            currency: "UZS",
-            isSetupCompleted: true,
-          },
-        });
-
-        await this.prisma.systemConfig.create({
-          data: {
-            organizationId: org.id,
-            businessType: item.businessType,
-            enabledModules: item.modules,
-            features: item.features,
-            terminology: item.terminology,
-            integrations: {},
-          },
-        });
-      }
+  async initialize(data: InitializeSetupDto, caller?: AuthenticatedUser) {
+    const isFirstSetup = (await this.prisma.user.count()) === 0;
+    if (!isFirstSetup && caller?.role !== Role.SUPER_ADMIN) {
+      throw new ForbiddenException("Yangi tashkilotni faqat bosh administrator qo'sha oladi");
     }
-  }
 
-  async initialize(data: InitializeSetupDto) {
     const slug =
       data.slug ||
       data.organizationName
         .toLowerCase()
-        .replace(/[^a-z0-9]/g, "-")
-        .replace(/-+/g, "-")
+        .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "") ||
       "org-" + Date.now();
+    if (await this.prisma.organization.findUnique({ where: { slug } })) {
+      throw new ConflictException("Bunday nomli tashkilot allaqachon mavjud");
+    }
 
-    let org = await this.prisma.organization.findFirst({ where: { slug } });
-    if (org) {
-      org = await this.prisma.organization.update({
-        where: { id: org.id },
+    const me =
+      caller && (await this.prisma.user.findUniqueOrThrow({ where: { id: caller.id } }));
+    const newAdmin = data.adminPhone === me?.phone ? null : await this.newAdminData(data, !me);
+
+    const { org, admin } = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.organization.create({
         data: {
           name: data.organizationName,
           slug,
@@ -284,124 +154,33 @@ export class SetupService {
           primaryColor: data.primaryColor || "#4F46E5",
           currency: data.currency || "UZS",
           isSetupCompleted: true,
+          config: { create: this.newConfigData(data) },
         },
       });
-    } else {
-      org = await this.prisma.organization.create({
-        data: {
-          name: data.organizationName,
-          slug,
-          businessType: data.businessType,
-          phone: data.phone,
-          address: data.address,
-          primaryColor: data.primaryColor || "#4F46E5",
-          currency: data.currency || "UZS",
-          isSetupCompleted: true,
-        },
-      });
-    }
-
-    const defaultConfig = {
-      features: (data.features || {
-        gradingSystem: data.businessType === BusinessType.SCHOOL,
-        canteenService: data.businessType === BusinessType.SCHOOL,
-        transportService: data.businessType === BusinessType.SCHOOL,
-        contracts: true,
-        trialLessons: true,
-      }) as unknown as Prisma.InputJsonValue,
-      terminology: (data.terminology || {
-        studentLabel: "O'quvchi",
-        teacherLabel:
-          data.businessType === BusinessType.SCHOOL ? "O'qituvchi" : "Mentor / O'qituvchi",
-        groupLabel: data.businessType === BusinessType.SCHOOL ? "Sinf" : "Guruh",
-        courseLabel: data.businessType === BusinessType.SCHOOL ? "Fan / Dars" : "Kurs",
-      }) as unknown as Prisma.InputJsonValue,
-      integrations: (data.integrations || {}) as unknown as Prisma.InputJsonValue,
-    };
-
-    await this.prisma.systemConfig.upsert({
-      where: { organizationId: org.id },
-      create: {
-        organizationId: org.id,
-        businessType: data.businessType,
-        enabledModules: data.enabledModules || [
-          "LEADS",
-          "STUDENTS",
-          "GROUPS",
-          "COURSES",
-          "ATTENDANCE",
-          "FINANCE",
-          "SMS",
-          "PAYMENTS",
-        ],
-        features: defaultConfig.features,
-        terminology: defaultConfig.terminology,
-        integrations: defaultConfig.integrations,
-      },
-      update: {
-        businessType: data.businessType,
-        enabledModules: data.enabledModules || [
-          "LEADS",
-          "STUDENTS",
-          "GROUPS",
-          "COURSES",
-          "ATTENDANCE",
-          "FINANCE",
-          "SMS",
-          "PAYMENTS",
-        ],
-        features: defaultConfig.features,
-        terminology: defaultConfig.terminology,
-        integrations: defaultConfig.integrations,
-      },
+      return {
+        org: created,
+        admin:
+          newAdmin &&
+          (await tx.user.create({ data: { ...newAdmin, organizationId: created.id } })),
+      };
     });
 
-    if (!data.adminPassword && process.env.NODE_ENV === "production") {
-      throw new BadRequestException("Administrator paroli ko'rsatilishi shart!");
-    }
-    const rawAdminPassword = data.adminPassword || "admin123";
-    const hashedPassword = await bcrypt.hash(rawAdminPassword, 10);
-    const adminPhone = data.adminPhone || "+998901234567";
-    const adminFirstName = data.adminFirstName || "Admin";
-    const adminLastName = data.adminLastName || "Superuser";
-    const adminEmail = data.adminEmail || `admin@${process.env.APP_DOMAIN || "eduhub.uz"}`;
-
-    const adminUser = await this.prisma.user.upsert({
-      where: { phone: adminPhone },
-      create: {
-        organizationId: org.id,
-        firstName: adminFirstName,
-        lastName: adminLastName,
-        phone: adminPhone,
-        email: adminEmail,
-        password: hashedPassword,
-        role: Role.SUPER_ADMIN,
-        isActive: true,
-      },
-      update: {
-        organizationId: org.id,
-        firstName: adminFirstName,
-        lastName: adminLastName,
-        email: adminEmail,
-        password: hashedPassword,
-        role: Role.SUPER_ADMIN,
-        isActive: true,
-      },
-    });
-
-    const payload = {
-      sub: adminUser.id,
-      phone: adminUser.phone,
-      role: adminUser.role,
-      firstName: adminUser.firstName,
-      lastName: adminUser.lastName,
+    // The first administrator signs in; a super admin moves on to the tenant they just added.
+    const account = (me || admin) as User;
+    await this.auditService.log({
       organizationId: org.id,
-    };
+      userId: account.id,
+      action: AuditAction.CREATE,
+      entityType: "Organization",
+      entityId: org.id,
+      after: { name: org.name, admin: admin?.phone || account.phone },
+    });
+    const tokens = await this.authService.generateTokens({ ...account, organizationId: org.id });
 
     return {
       success: true,
       message: "EduCRM muvaffaqiyatli sozlandi va ishga tushirildi!",
-      accessToken: this.jwtService.sign(payload),
+      ...tokens,
       organization: {
         id: org.id,
         name: org.name,
@@ -409,21 +188,66 @@ export class SetupService {
         slug: org.slug,
       },
       user: {
-        id: adminUser.id,
-        firstName: adminUser.firstName,
-        lastName: adminUser.lastName,
-        phone: adminUser.phone,
-        role: adminUser.role,
+        id: account.id,
+        firstName: account.firstName,
+        lastName: account.lastName,
+        phone: account.phone,
+        role: account.role,
       },
     };
   }
 
-  async getConfig() {
-    return this.getStatus();
+  private async newAdminData(data: InitializeSetupDto, isFirst: boolean) {
+    const { adminPhone: phone, adminEmail, adminPassword } = data;
+    if (!phone || !adminPassword) {
+      throw new BadRequestException("Administrator telefoni va paroli ko'rsatilishi shart!");
+    }
+    const email = adminEmail || undefined;
+    const taken = await this.prisma.user.findFirst({
+      where: { OR: [{ phone }, ...(email ? [{ email }] : [])] },
+    });
+    if (taken) {
+      throw new ConflictException("Bu telefon yoki email bilan foydalanuvchi allaqachon mavjud");
+    }
+    return {
+      firstName: data.adminFirstName || "Admin",
+      lastName: data.adminLastName || "",
+      phone,
+      email,
+      password: await bcrypt.hash(adminPassword, 10),
+      role: isFirst ? Role.SUPER_ADMIN : Role.ADMIN,
+    };
   }
 
-  async updateConfig(data: UpdateConfigDto & { organizationName?: string; primaryColor?: string }) {
-    const org = await this.prisma.organization.findFirst({
+  private newConfigData(data: InitializeSetupDto) {
+    const isSchool = data.businessType === BusinessType.SCHOOL;
+    return {
+      businessType: data.businessType,
+      enabledModules: data.enabledModules || DEFAULT_MODULES,
+      features: asJson(
+        data.features || {
+          gradingSystem: isSchool,
+          canteenService: isSchool,
+          transportService: isSchool,
+          contracts: true,
+          trialLessons: true,
+        }
+      ),
+      terminology: asJson(
+        data.terminology || {
+          studentLabel: "O'quvchi",
+          teacherLabel: isSchool ? "O'qituvchi" : "Mentor / O'qituvchi",
+          groupLabel: isSchool ? "Sinf" : "Guruh",
+          courseLabel: isSchool ? "Fan / Dars" : "Kurs",
+        }
+      ),
+      integrations: asJson(data.integrations || {}),
+    };
+  }
+
+  async updateConfig(data: UpdateConfigDto, orgId: string, userId?: string) {
+    const org = await this.prisma.organization.findUnique({
+      where: { id: orgId },
       include: { config: true },
     });
     if (!org) {
@@ -440,39 +264,26 @@ export class SetupService {
       });
     }
 
+    const changes = {
+      enabledModules: data.enabledModules,
+      features: data.features && asJson(data.features),
+      terminology: data.terminology && asJson(data.terminology),
+      integrations: data.integrations && asJson(data.integrations),
+    };
     const config = await this.prisma.systemConfig.upsert({
       where: { organizationId: org.id },
       create: {
+        ...changes,
         organizationId: org.id,
         businessType: org.businessType,
-        enabledModules: data.enabledModules || [
-          "LEADS",
-          "STUDENTS",
-          "GROUPS",
-          "COURSES",
-          "ATTENDANCE",
-          "FINANCE",
-          "SMS",
-          "PAYMENTS",
-        ],
-        features: (data.features || {}) as unknown as Prisma.InputJsonValue,
-        terminology: (data.terminology || {}) as unknown as Prisma.InputJsonValue,
-        integrations: (data.integrations || {}) as unknown as Prisma.InputJsonValue,
+        enabledModules: data.enabledModules || DEFAULT_MODULES,
       },
-      update: {
-        enabledModules: data.enabledModules,
-        features: data.features ? (data.features as unknown as Prisma.InputJsonValue) : undefined,
-        terminology: data.terminology
-          ? (data.terminology as unknown as Prisma.InputJsonValue)
-          : undefined,
-        integrations: data.integrations
-          ? (data.integrations as unknown as Prisma.InputJsonValue)
-          : undefined,
-      },
+      update: changes,
     });
 
     await this.auditService.log({
       organizationId: org.id,
+      userId,
       action: AuditAction.UPDATE,
       entityType: "SystemConfig",
       entityId: config.id,

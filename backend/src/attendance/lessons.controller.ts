@@ -66,7 +66,7 @@ export class LessonsController {
   }
 
   @Put(":id")
-  @RequirePermissions("attendance.update")
+  @RequirePermissions("attendance.create")
   @ApiOperation({ summary: "Dars ma'lumotlarini yangilash" })
   update(
     @Param("id") id: string,
@@ -79,7 +79,7 @@ export class LessonsController {
   }
 
   @Delete(":id")
-  @RequirePermissions("attendance.update")
+  @RequirePermissions("attendance.create")
   @ApiOperation({ summary: "Darsni o'chirish" })
   remove(
     @Param("id") id: string,

@@ -4,6 +4,7 @@ import {
   IsOptional,
   IsEnum,
   IsNumber,
+  Min,
   IsArray,
   ValidateNested,
   IsDateString,
@@ -21,14 +22,17 @@ export class CreateInvoiceItemDto {
   description: string;
 
   @IsNumber()
+  @Min(0.01)
   @IsNotEmpty()
   quantity: number;
 
   @IsNumber()
+  @Min(0)
   @IsNotEmpty()
   unitPrice: number;
 
   @IsNumber()
+  @Min(0)
   @IsOptional()
   taxRate?: number;
 }
@@ -59,6 +63,7 @@ export class CreateInvoiceDto {
   dueDate?: string;
 
   @IsNumber()
+  @Min(0)
   @IsOptional()
   discountAmount?: number;
 
@@ -87,10 +92,6 @@ export class UpdateInvoiceDto {
   @IsDateString()
   @IsOptional()
   dueDate?: string;
-
-  @IsNumber()
-  @IsOptional()
-  discountAmount?: number;
 
   @IsString()
   @IsOptional()

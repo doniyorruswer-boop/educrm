@@ -1,6 +1,7 @@
 import { onMounted, ref } from "vue";
 
 import { financeService } from "@/services/finance.service";
+import { studentService } from "@/services/student.service";
 
 export function useFinance() {
   const payments = ref([]);
@@ -23,14 +24,18 @@ export function useFinance() {
   const fetchFinanceData = async () => {
     loading.value = true;
     try {
-      const [paymentsData, summaryData, studentsList] = await Promise.all([
+      const [paymentsData, summaryData, students] = await Promise.all([
         financeService.getPayments(),
         financeService.getSummary(),
-        financeService.getStudentOptions(),
+        studentService.getAll(),
       ]);
       payments.value = paymentsData;
-      summary.value = summaryData;
-      studentOptions.value = studentsList;
+      // Serverdagi debtorsCount 10 tadan oshmaydi, shuning uchun qarzdorlar shu yerda sanaladi
+      summary.value = {
+        ...summaryData,
+        debtorsCount: students.filter((s) => Number(s.balance) < 0).length,
+      };
+      studentOptions.value = financeService.toStudentOptions(students);
     } catch (err) {
       console.error("[useFinance] Error loading data:", err);
     } finally {

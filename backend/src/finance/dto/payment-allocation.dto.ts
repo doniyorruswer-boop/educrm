@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsNumber, IsOptional } from 'class-validator';
+import { IsString, IsNotEmpty, IsNumber, IsOptional, Min } from 'class-validator';
 
 export class AllocatePaymentDto {
   @IsString()
@@ -10,7 +10,7 @@ export class AllocatePaymentDto {
   invoiceId: string;
 
   @IsNumber()
-  @IsNotEmpty()
+  @Min(0.01)
   amount: number;
 }
 
@@ -20,7 +20,7 @@ export class CreateRefundDto {
   paymentId: string;
 
   @IsNumber()
-  @IsNotEmpty()
+  @Min(0.01)
   amount: number;
 
   @IsString()

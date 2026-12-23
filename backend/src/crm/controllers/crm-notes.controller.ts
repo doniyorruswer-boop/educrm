@@ -18,6 +18,8 @@ import { ModuleGuard } from "../../auth/module.guard";
 import { RequirePermissions } from "../../auth/permissions.decorator";
 import { RequireModule } from "../../auth/module.decorator";
 import { CurrentTenant } from "../../auth/tenant.decorator";
+import { CurrentBranch } from "../../auth/branch.decorator";
+import { BranchContext } from "../../auth/branch-access";
 import { CreateCrmNoteDto, UpdateCrmNoteDto } from "../dto/crm-note.dto";
 
 @UseGuards(JwtAuthGuard, ModuleGuard, PermissionsGuard)
@@ -30,10 +32,11 @@ export class CrmNotesController {
   @RequirePermissions("crm.view")
   findAll(
     @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
     @Query("leadId") leadId?: string,
     @Query("customerId") customerId?: string
   ) {
-    return this.crmNotesService.findAll({ leadId, customerId, orgId });
+    return this.crmNotesService.findAll({ leadId, customerId, orgId }, branchCtx);
   }
 
   @Post()
@@ -41,20 +44,30 @@ export class CrmNotesController {
   create(
     @Body() body: CreateCrmNoteDto,
     @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
     @Request() req: AuthenticatedRequest
   ) {
-    return this.crmNotesService.create(body, orgId, req.user?.id);
+    return this.crmNotesService.create(body, orgId, branchCtx, req.user?.id);
   }
 
   @Put(":id")
   @RequirePermissions("crm.update")
-  update(@Param("id") id: string, @Body() body: UpdateCrmNoteDto, @CurrentTenant() orgId: string) {
-    return this.crmNotesService.update(id, body, orgId);
+  update(
+    @Param("id") id: string,
+    @Body() body: UpdateCrmNoteDto,
+    @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext
+  ) {
+    return this.crmNotesService.update(id, body, orgId, branchCtx);
   }
 
   @Delete(":id")
   @RequirePermissions("crm.delete")
-  remove(@Param("id") id: string, @CurrentTenant() orgId: string) {
-    return this.crmNotesService.remove(id, orgId);
+  remove(
+    @Param("id") id: string,
+    @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext
+  ) {
+    return this.crmNotesService.remove(id, orgId, branchCtx);
   }
 }

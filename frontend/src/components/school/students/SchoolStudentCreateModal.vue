@@ -8,6 +8,7 @@ import { formatPhone } from "@/config/app.config";
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   classNamesList: { type: Array, default: () => [] },
+  classFees: { type: Object, default: () => ({}) },
 });
 
 const emit = defineEmits(["update:modelValue", "submit"]);
@@ -16,15 +17,11 @@ const modalRef = ref(null);
 
 const studentForm = reactive({
   fullName: "",
-  className: "1-A",
+  className: "",
   stage: "O'quvchi",
   phone: "+998",
-  birthDate: "",
   parentName: "",
   parentPhone: "+998",
-  monthlyFee: 4700000,
-  debt: 0,
-  gender: "Erkak",
 });
 
 const errors = reactive({});
@@ -43,15 +40,11 @@ watch(
 
 function resetForm() {
   studentForm.fullName = "";
-  studentForm.className = props.classNamesList[0] || "1-A";
+  studentForm.className = props.classNamesList[0] || "";
   studentForm.stage = "O'quvchi";
   studentForm.phone = "+998";
-  studentForm.birthDate = "";
   studentForm.parentName = "";
   studentForm.parentPhone = "+998";
-  studentForm.monthlyFee = 4700000;
-  studentForm.debt = 0;
-  studentForm.gender = "Erkak";
   Object.keys(errors).forEach((k) => delete errors[k]);
 }
 
@@ -78,7 +71,6 @@ function validate() {
 function handleSubmit() {
   if (!validate()) return;
   emit("submit", { ...studentForm });
-  close();
 }
 
 function close() {
@@ -193,7 +185,9 @@ function close() {
               >Oylik to'lov (so'm)</label
             >
             <input
-              v-model="studentForm.monthlyFee"
+              :value="classFees[studentForm.className] || 0"
+              readonly
+              title="Narx sinf kursidan olinadi"
               type="number"
               class="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 outline-none focus:border-primary transition"
             />

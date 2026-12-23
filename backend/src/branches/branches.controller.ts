@@ -96,20 +96,25 @@ export class BranchesController {
   assignUser(
     @Param("id") branchId: string,
     @Param("userId") userId: string,
-    @Body() body: AssignUserToBranchDto
+    @Body() body: AssignUserToBranchDto,
+    @CurrentTenant() orgId: string
   ) {
-    return this.branchesService.assignUserToBranch(branchId, userId, body.isDefault);
+    return this.branchesService.assignUserToBranch(branchId, userId, orgId, body.isDefault);
   }
 
   @Delete(":id/users/:userId")
   @RequirePermissions("branches.create")
-  removeUser(@Param("id") branchId: string, @Param("userId") userId: string) {
-    return this.branchesService.removeUserFromBranch(branchId, userId);
+  removeUser(
+    @Param("id") branchId: string,
+    @Param("userId") userId: string,
+    @CurrentTenant() orgId: string
+  ) {
+    return this.branchesService.removeUserFromBranch(branchId, userId, orgId);
   }
 
   @Get("user/:userId")
   @RequirePermissions("branches.view")
-  getUserBranches(@Param("userId") userId: string) {
-    return this.branchesService.getUserBranches(userId);
+  getUserBranches(@Param("userId") userId: string, @CurrentTenant() orgId: string) {
+    return this.branchesService.getUserBranches(userId, orgId);
   }
 }

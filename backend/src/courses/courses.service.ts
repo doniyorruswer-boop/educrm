@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
+import { PUBLIC_USER_SELECT } from "../constants";
 import { AuditService } from "../audit/audit.service";
 import { AuditAction } from "@prisma/client";
 import { UpdateCourseDto } from "./dto/course.dto";
@@ -44,7 +45,7 @@ export class CoursesService {
         groups: {
           where: { deletedAt: null },
           include: {
-            teacher: true,
+            teacher: { select: PUBLIC_USER_SELECT },
             _count: { select: { enrollments: true } },
           },
         },

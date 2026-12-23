@@ -41,7 +41,7 @@ export class CreateGroupDto {
   @ApiPropertyOptional({ description: 'Dars kunlari', enum: LessonDays, default: LessonDays.ODD_DAYS })
   @IsEnum(LessonDays)
   @IsOptional()
-  days?: LessonDays = LessonDays.ODD_DAYS;
+  days?: LessonDays;
 
   @ApiProperty({ description: 'Dars boshlanish vaqti (HH:mm)', example: '09:00' })
   @IsString()

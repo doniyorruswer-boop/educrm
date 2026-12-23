@@ -5,11 +5,14 @@ import {
   ForbiddenException,
   Logger,
   Optional,
+  ConflictException,
 } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { WorkflowService } from "../workflow/workflow.service";
-import { LeadStatus, AuditAction, ActivityType } from "@prisma/client";
+import { LeadStatus, AuditAction, ActivityType, Lead } from "@prisma/client";
+import { lockRow, Tx } from "../finance/ledger";
+import { enrollStudent } from "../groups/enrollment";
 import { ConvertLeadDto } from "../crm/dto/convert-lead.dto";
 import { UpdateLeadDto } from "./dto/lead.dto";
 import { BranchContext, buildBranchWhere, assertBranchAccess } from "../auth/branch-access";
@@ -139,6 +142,24 @@ export class LeadsService {
     });
   }
 
+  // A stage, pipeline or manager of another tenant must never end up on a lead.
+  private async assertLeadRelations(
+    data: { pipelineId?: string; stageId?: string; managerId?: string },
+    organizationId: string
+  ) {
+    const { pipelineId, stageId, managerId } = data;
+    const [pipeline, stage, manager] = await Promise.all([
+      pipelineId ? this.prisma.pipeline.count({ where: { id: pipelineId, organizationId } }) : true,
+      stageId
+        ? this.prisma.pipelineStage.count({ where: { id: stageId, pipeline: { organizationId } } })
+        : true,
+      managerId ? this.prisma.user.count({ where: { id: managerId, organizationId } }) : true,
+    ]);
+    if (!pipeline) throw new BadRequestException("Voronka topilmadi");
+    if (!stage) throw new BadRequestException("Bosqich topilmadi");
+    if (!manager) throw new BadRequestException("Mas'ul xodim topilmadi");
+  }
+
   async getKanbanBoard(
     pipelineId: string | undefined,
     orgId: string,
@@ -155,6 +176,7 @@ export class LeadsService {
     const stages = await this.prisma.pipelineStage.findMany({
       where: {
         pipelineId: targetPipelineId,
+        pipeline: { organizationId: orgId },
         deletedAt: null,
       },
       orderBy: { order: "asc" },
@@ -272,6 +294,8 @@ export class LeadsService {
         throw new BadRequestException("Filial topilmadi yoki ushbu tashkilotga tegishli emas");
     }
 
+    await this.assertLeadRelations(data, orgId);
+
     let pipelineId = data.pipelineId;
     let stageId = data.stageId;
 
@@ -380,6 +404,8 @@ export class LeadsService {
         throw new BadRequestException("Kurs topilmadi yoki ushbu tashkilotga tegishli emas");
     }
 
+    await this.assertLeadRelations(data, orgId);
+
     const updatedLead = await this.prisma.lead.update({
       where: { id },
       data,
@@ -413,8 +439,10 @@ export class LeadsService {
     branchCtx?: BranchContext
   ) {
     const lead = await this.findOne(id, orgId, branchCtx);
-    const targetStage = await this.prisma.pipelineStage.findUnique({ where: { id: stageId } });
-    if (!targetStage) throw new NotFoundException("Target stage not found");
+    const targetStage = await this.prisma.pipelineStage.findFirst({
+      where: { id: stageId, pipeline: { organizationId: orgId }, deletedAt: null },
+    });
+    if (!targetStage) throw new NotFoundException("Bosqich topilmadi");
 
     const updated = await this.prisma.lead.update({
       where: { id },
@@ -454,6 +482,49 @@ export class LeadsService {
     return updated;
   }
 
+  private personFromLead({ organizationId, branchId, fullName, phone }: Lead) {
+    const [firstName, ...rest] = (fullName || "").trim().split(" ");
+    return {
+      organizationId,
+      branchId,
+      firstName: firstName || "Mijoz",
+      lastName: rest.join(" ") || "Foydalanuvchi",
+      phone,
+    };
+  }
+
+  private async customerFromLead(tx: Tx, lead: Lead) {
+    const linked =
+      lead.customerId && (await tx.customer.findUnique({ where: { id: lead.customerId } }));
+    return (
+      linked || tx.customer.create({ data: { ...this.personFromLead(lead), status: "ACTIVE" } })
+    );
+  }
+
+  private async studentFromLead(tx: Tx, lead: Lead, organizationId: string, groupId?: string) {
+    const { phone } = lead;
+    const existing = await tx.student.findFirst({ where: { organizationId, phone } });
+    if (existing) {
+      const place = existing.deletedAt ? "arxivda" : "bazada";
+      throw new ConflictException(`Bu telefon raqamli o'quvchi allaqachon ${place} bor`);
+    }
+    const student = await tx.student.create({
+      data: { ...this.personFromLead(lead), organizationId, status: "ACTIVE" },
+    });
+    if (!groupId) return student;
+
+    const group = await tx.group.findFirst({
+      where: { id: groupId, organizationId, deletedAt: null },
+    });
+    if (!group)
+      throw new BadRequestException("Guruh topilmadi yoki ushbu tashkilotga tegishli emas");
+    if (lead.branchId && group.branchId && lead.branchId !== group.branchId) {
+      throw new BadRequestException("Tanlangan guruh lid filiali bilan mos kelmadi");
+    }
+    await enrollStudent(tx, group, student.id, "Liddan konvertatsiya qilindi");
+    return student;
+  }
+
   async convert(
     id: string,
     dto: ConvertLeadDto,
@@ -462,97 +533,46 @@ export class LeadsService {
     branchCtx?: BranchContext
   ) {
     const lead = await this.findOne(id, orgId, branchCtx);
-    const nameParts = (lead.fullName || "").trim().split(" ");
-    const firstName = nameParts[0] || "Mijoz";
-    const lastName = nameParts.slice(1).join(" ") || "Foydalanuvchi";
 
-    let customer = null;
-    let student = null;
-
-    // 1. Create Core Customer if requested
-    if (dto.createCustomer !== false) {
-      customer = await this.prisma.customer.create({
-        data: {
-          organizationId: lead.organizationId,
-          branchId: lead.branchId,
-          firstName,
-          lastName,
-          phone: lead.phone,
-          status: "ACTIVE",
-        },
-      });
-    }
-
-    // 2. Create Education Student if requested
-    if (dto.createStudent !== false) {
-      student = await this.prisma.student.create({
-        data: {
-          organizationId: lead.organizationId || orgId,
-          branchId: lead.branchId,
-          firstName,
-          lastName,
-          phone: lead.phone,
-          status: "ACTIVE",
-        },
-      });
-
-      // If groupId provided, verify and enroll student
-      if (dto.groupId) {
-        const group = await this.prisma.group.findFirst({
-          where: { id: dto.groupId, organizationId: orgId, deletedAt: null },
-        });
-        if (!group)
-          throw new BadRequestException("Guruh topilmadi yoki ushbu tashkilotga tegishli emas");
-
-        // CROSS-BRANCH CHECK: group branch must match lead branch
-        if (lead.branchId && group.branchId && lead.branchId !== group.branchId) {
-          throw new BadRequestException("Tanlangan guruh lid filiali bilan mos kelmadi");
-        }
-
-        await this.prisma.groupEnrollment.create({
-          data: {
-            groupId: dto.groupId,
-            studentId: student.id,
-          },
-        });
-
-        await this.prisma.enrollmentHistory.create({
-          data: {
-            studentId: student.id,
-            groupId: dto.groupId,
-            action: "ENROLLED",
-            reason: "Liddan konvertatsiya qilindi",
-          },
-        });
+    // Customer, student, enrolment and lead are saved together or not at all.
+    const { customer, student, updatedLead } = await this.prisma.$transaction(async (tx) => {
+      await lockRow(tx, "Lead", id);
+      const current = await tx.lead.findUniqueOrThrow({ where: { id } });
+      if (current.status === LeadStatus.ENROLLED && current.customerId) {
+        throw new ConflictException("Bu lid allaqachon mijozga aylantirilgan");
       }
-    }
-
-    // 3. Mark Lead as WON/ENROLLED
-    const wonStage = lead.pipelineId
-      ? await this.prisma.pipelineStage.findFirst({
-          where: { pipelineId: lead.pipelineId, isWon: true, deletedAt: null },
-        })
-      : null;
-
-    const updatedLead = await this.prisma.lead.update({
-      where: { id },
-      data: {
-        status: LeadStatus.ENROLLED,
-        stageId: wonStage ? wonStage.id : lead.stageId,
-        customerId: customer?.id || null,
-      },
-    });
-
-    await this.prisma.activity.create({
-      data: {
-        organizationId: lead.organizationId,
-        userId: userId || null,
-        leadId: id,
-        customerId: customer?.id || null,
-        type: ActivityType.SYSTEM,
-        title: "Lid konvertatsiya qilindi",
-        description: `Muvaffaqiyatli ${student ? "o'quvchi va " : ""}mijozga aylantirildi`,
-      },
+      const customer =
+        dto.createCustomer !== false ? await this.customerFromLead(tx, current) : null;
+      const student =
+        dto.createStudent !== false
+          ? await this.studentFromLead(tx, current, orgId, dto.groupId)
+          : null;
+      const wonStage =
+        current.pipelineId &&
+        (await tx.pipelineStage.findFirst({
+          where: { pipelineId: current.pipelineId, isWon: true, deletedAt: null },
+        }));
+      const customerId = customer?.id || current.customerId;
+      const updatedLead = await tx.lead.update({
+        where: { id },
+        data: {
+          status: LeadStatus.ENROLLED,
+          stageId: wonStage ? wonStage.id : current.stageId,
+          customerId,
+        },
+      });
+      await tx.activity.create({
+        data: {
+          organizationId: orgId,
+          userId: userId || null,
+          leadId: id,
+          customerId,
+          type: ActivityType.SYSTEM,
+          title: "Lid konvertatsiya qilindi",
+          description: `Muvaffaqiyatli ${student ? "o'quvchi va " : ""}mijozga aylantirildi`,
+        },
+      });
+      return { customer, student, updatedLead };
     });
 
     await this.auditService.log({

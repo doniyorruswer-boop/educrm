@@ -56,7 +56,7 @@ export class CreateLessonDto {
   @ApiPropertyOptional({ description: 'Dars holati (masalan: SCHEDULED, COMPLETED, CANCELLED)', default: 'SCHEDULED' })
   @IsString()
   @IsOptional()
-  status?: string = 'SCHEDULED';
+  status?: string;
 }
 
 export class UpdateLessonDto extends PartialType(CreateLessonDto) {}

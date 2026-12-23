@@ -1,10 +1,14 @@
 import { Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
 import { EmployeesService } from './employees.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { PermissionsGuard } from '../auth/permissions.guard';
+import { RequirePermissions } from '../auth/permissions.decorator';
 import { CurrentTenant } from '../auth/tenant.decorator';
 import { CreateEmployeeDto, UpdateEmployeeDto, QueryEmployeeDto, CreatePayrollDto } from './dto/employee.dto';
 
-@UseGuards(JwtAuthGuard)
+// Salaries: the frozen permission list has no HR code, so this follows users and roles.
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@RequirePermissions('settings.manage')
 @Controller('employees')
 export class EmployeesController {
   constructor(private readonly employeesService: EmployeesService) {}

@@ -219,6 +219,7 @@
 
             <!-- 2. Yangi xodim -->
             <RouterLink
+              v-permission="'settings.manage'"
               to="/employees"
               class="p-3 rounded-xl border dark:border-gray-700 bg-gray-50/50 dark:bg-gray-750 hover:bg-white dark:hover:bg-gray-700 hover:border-primary/40 hover:shadow-xs transition text-left flex items-center gap-3 cursor-pointer group"
             >

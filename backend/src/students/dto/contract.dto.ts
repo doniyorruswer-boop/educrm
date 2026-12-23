@@ -31,7 +31,7 @@ export class CreateContractDto {
   @IsNumber()
   @Min(0)
   @IsOptional()
-  discountAmount?: number = 0;
+  discountAmount?: number;
 
   @ApiPropertyOptional({ description: 'Boshlanish sanasi', example: '2026-09-01' })
   @IsDateString()

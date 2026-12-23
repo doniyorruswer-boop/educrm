@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   Logger,
   NotFoundException,
@@ -7,6 +8,7 @@ import {
 } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { JobStatus, InvoiceStatus, Prisma, NotificationChannel } from "@prisma/client";
+import { sumNetPayments } from "../finance/ledger";
 import { NotificationsService } from "../notifications/notifications.service";
 import {
   SendNotificationDto,
@@ -14,6 +16,10 @@ import {
 } from "../notifications/dto/notification.dto";
 import { CreateJobDto, QueryJobDto } from "./dto/job.dto";
 import Redis from "ioredis";
+
+const DAY_MS = 86400000;
+// Timers may fire a moment before the saved time.
+const CLOCK_SLACK_MS = 1000;
 
 @Injectable()
 export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -36,7 +42,7 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
       });
 
       this.redis.on("connect", () => {
-        this.logger.log(`[REDIS] Background jobs connected to Redis at ${redisUrl}`);
+        this.logger.log(`[REDIS] Background jobs connected to Redis`);
       });
 
       this.redis.on("error", (err) => {
@@ -73,7 +79,6 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
         where: {
           status: { in: [JobStatus.PENDING, JobStatus.PROCESSING] },
         },
-        take: 100,
         orderBy: { createdAt: "asc" },
       });
 
@@ -82,6 +87,13 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
           `[JOB RECOVERY] Found ${orphaned.length} pending/interrupted jobs to re-enqueue.`
         );
         for (const job of orphaned) {
+          // shortcut: assumes one server instance; with several, only reset jobs whose owner is gone
+          if (job.status === JobStatus.PROCESSING) {
+            await this.prisma.job.update({
+              where: { id: job.id },
+              data: { status: JobStatus.PENDING },
+            });
+          }
           const delay = Math.max(0, job.runAt.getTime() - Date.now());
           this.scheduleExecution(job.id, delay);
         }
@@ -99,9 +111,11 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
     }
 
     if (!delayMs || delayMs <= 0) {
-      setImmediate(() => this.processJob(jobId));
+      setImmediate(() => this.runSafely(jobId));
+    } else if (delayMs > DAY_MS) {
+      setTimeout(() => this.scheduleExecution(jobId, delayMs - DAY_MS), DAY_MS);
     } else {
-      setTimeout(() => this.processJob(jobId), Math.min(delayMs, 86400000));
+      setTimeout(() => this.runSafely(jobId), delayMs);
     }
   }
 
@@ -114,7 +128,7 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
         if (dueJobIds && dueJobIds.length > 0) {
           await this.redis.zrem("eduhub:jobs:delayed", ...dueJobIds);
           for (const jobId of dueJobIds) {
-            this.processJob(jobId);
+            this.runSafely(jobId);
           }
         }
       } catch {
@@ -142,21 +156,31 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
     return job;
   }
 
-  async processJob(jobId: string) {
-    const job = await this.prisma.job.findUnique({ where: { id: jobId } });
-    if (!job || job.status === JobStatus.COMPLETED || job.status === JobStatus.CANCELLED) {
-      return;
-    }
+  /** Nobody awaits a timer, so an error here (a lost database, say) would stop the whole server. */
+  private runSafely(jobId: string) {
+    return this.processJob(jobId).catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error(`[JOB ERROR] ID: ${jobId} | ${msg}`);
+    });
+  }
 
-    const attempts = job.attempts + 1;
-    await this.prisma.job.update({
-      where: { id: jobId },
+  async processJob(jobId: string) {
+    // The timer and the Redis poller both call this; only the one that claims the job runs it.
+    const claimed = await this.prisma.job.updateMany({
+      where: {
+        id: jobId,
+        status: JobStatus.PENDING,
+        runAt: { lte: new Date(Date.now() + CLOCK_SLACK_MS) },
+      },
       data: {
         status: JobStatus.PROCESSING,
         startedAt: new Date(),
-        attempts,
+        attempts: { increment: 1 },
       },
     });
+    const job = claimed.count ? await this.prisma.job.findUnique({ where: { id: jobId } }) : null;
+    if (!job) return;
+    const { attempts } = job;
 
     this.logger.log(
       `[JOB START] ID: ${job.id} | Type: ${job.type} | Attempt: ${attempts}/${job.maxRetries}`
@@ -313,10 +337,7 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
   private async handleReportGenerationJob(payload: Record<string, unknown>, orgId: string) {
     const [students, revenue, expenses] = await Promise.all([
       this.prisma.student.count({ where: { organizationId: orgId, deletedAt: null } }),
-      this.prisma.payment.aggregate({
-        where: { organizationId: orgId, status: "PAID" },
-        _sum: { amount: true },
-      }),
+      sumNetPayments(this.prisma, { organizationId: orgId }),
       this.prisma.expense.aggregate({
         where: { organizationId: orgId, deletedAt: null },
         _sum: { amount: true },
@@ -328,9 +349,9 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
       generatedAt: new Date(),
       metrics: {
         totalStudents: students,
-        totalRevenue: Number(revenue._sum.amount || 0),
+        totalRevenue: revenue,
         totalExpenses: Number(expenses._sum.amount || 0),
-        netProfit: Number(revenue._sum.amount || 0) - Number(expenses._sum.amount || 0),
+        netProfit: revenue - Number(expenses._sum.amount || 0),
       },
     };
   }
@@ -360,6 +381,9 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
       where: { id, organizationId: orgId },
     });
     if (!job) throw new NotFoundException("Job topilmadi");
+    if (job.status === JobStatus.PROCESSING) {
+      throw new BadRequestException("Bu vazifa hozir bajarilmoqda");
+    }
 
     const updated = await this.prisma.job.update({
       where: { id },
@@ -370,7 +394,7 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
       },
     });
 
-    setImmediate(() => this.processJob(id));
+    setImmediate(() => this.runSafely(id));
     return updated;
   }
 

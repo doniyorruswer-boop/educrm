@@ -56,7 +56,6 @@ function handleSubmit() {
     amount: paymentAmount.value,
     paymentType: paymentType.value,
   });
-  close();
 }
 
 function close() {

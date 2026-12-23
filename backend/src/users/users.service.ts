@@ -97,6 +97,8 @@ export class UsersService {
       await this.subscriptionsService.checkLimit("MAX_USERS", 1, orgId);
     }
 
+    await this.assertMayManage(userId, data.role);
+
     // Privilege Escalation Protection: Cannot create SUPER_ADMIN
     if (data.role === Role.SUPER_ADMIN) {
       throw new ForbiddenException("SUPER_ADMIN rolini yaratish yoki biriktirish taqiqlanadi");
@@ -113,11 +115,10 @@ export class UsersService {
       }
     }
 
-    if (!data.password && process.env.NODE_ENV === "production") {
+    if (!data.password) {
       throw new BadRequestException("Foydalanuvchi paroli ko'rsatilishi shart!");
     }
-    const rawPassword = data.password || "admin123";
-    const passwordHash = await bcrypt.hash(rawPassword, 10);
+    const passwordHash = await bcrypt.hash(data.password, 10);
 
     const user = await this.prisma.user.create({
       data: {
@@ -163,6 +164,8 @@ export class UsersService {
     const existing = await this.prisma.user.findFirst({ where: { id, organizationId: orgId } });
     if (!existing) throw new NotFoundException("Foydalanuvchi topilmadi");
 
+    await this.assertMayManage(currentUserId, data.role, existing.role);
+
     // Privilege Escalation Protection
     if (data.role === Role.SUPER_ADMIN) {
       throw new ForbiddenException("SUPER_ADMIN rolini berish taqiqlanadi");
@@ -188,12 +191,11 @@ export class UsersService {
       }
     }
 
-    if (data.password) {
-      data.password = await bcrypt.hash(data.password, 10);
-    }
+    const password = data.password ? await bcrypt.hash(data.password, 10) : undefined;
     const updated = await this.prisma.user.update({
       where: { id },
-      data,
+      // A new password also ends the sessions opened with the old one.
+      data: { ...data, password, hashedRefreshToken: password ? null : undefined },
       select: {
         id: true,
         organizationId: true,
@@ -240,6 +242,7 @@ export class UsersService {
     if (existing.role === Role.SUPER_ADMIN) {
       throw new ForbiddenException("SUPER_ADMIN foydalanuvchisini o'chirish taqiqlanadi");
     }
+    await this.assertMayManage(currentUserId, undefined, existing.role);
 
     const deleted = await this.prisma.user.update({
       where: { id },
@@ -266,9 +269,23 @@ export class UsersService {
     return deleted;
   }
 
+  // PHASE_3: settings.manage alone must not be a way to become, replace or remove an administrator.
+  private async assertMayManage(callerId?: string, newRole?: Role, currentRole?: Role) {
+    const isAdminRole = (role?: Role) => role === Role.ADMIN || role === Role.SUPER_ADMIN;
+    if (!callerId || (!isAdminRole(newRole) && !isAdminRole(currentRole))) return;
+    const caller = await this.prisma.user.findUnique({
+      where: { id: callerId },
+      select: { role: true },
+    });
+    if (!isAdminRole(caller?.role)) {
+      throw new ForbiddenException("Administrator hisobini faqat administrator boshqara oladi");
+    }
+  }
+
   async restore(id: string, orgId: string, currentUserId?: string) {
     const existing = await this.prisma.user.findFirst({ where: { id, organizationId: orgId } });
     if (!existing) throw new NotFoundException("Foydalanuvchi topilmadi");
+    await this.assertMayManage(currentUserId, undefined, existing.role);
 
     const restored = await this.prisma.user.update({
       where: { id },

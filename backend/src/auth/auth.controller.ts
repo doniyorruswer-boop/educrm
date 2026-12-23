@@ -1,4 +1,4 @@
-import { AuthenticatedRequest, JwtPayload } from "../types";
+import { AuthenticatedRequest } from "../types";
 import {
   Controller,
   Post,
@@ -12,6 +12,9 @@ import {
 import { Throttle } from "@nestjs/throttler";
 import { AuthService } from "./auth.service";
 import { JwtAuthGuard } from "./jwt-auth.guard";
+import { PermissionsGuard } from "./permissions.guard";
+import { RequirePermissions } from "./permissions.decorator";
+import { CurrentTenant } from "./tenant.decorator";
 import { LoginDto, RegisterDto, RefreshTokenDto } from "./dto/auth.dto";
 
 @Controller("auth")
@@ -42,12 +45,8 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @Post("logout")
   async logout(@Request() req: AuthenticatedRequest, @Body() body?: { refreshToken?: string }) {
-    let userId: string | undefined = req.user?.id;
-    if (!userId && req.headers?.authorization && req.headers.authorization.startsWith("Bearer ")) {
-      const token = req.headers.authorization.replace("Bearer ", "").trim();
-      const payload = this.authService.decodeToken(token) as JwtPayload | null;
-      userId = payload?.sub;
-    }
+    const token = req.headers.authorization?.replace("Bearer ", "").trim();
+    const userId = token ? this.authService.userIdFromAccessToken(token) : undefined;
     return this.authService.logout(userId, body?.refreshToken);
   }
 
@@ -60,10 +59,14 @@ export class AuthController {
     return this.authService.getProfile(req.user.id);
   }
 
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions("settings.manage")
   @HttpCode(HttpStatus.OK)
   @Post("unlock")
-  async unlock(@Body() body?: { identifier?: string; email?: string; phone?: string }) {
-    const identifier = body?.identifier || body?.email || body?.phone;
-    return this.authService.unlockAccount(identifier);
+  async unlock(
+    @CurrentTenant() orgId: string,
+    @Body() body?: { identifier?: string; email?: string; phone?: string }
+  ) {
+    return this.authService.unlockAccount(body?.identifier || body?.email || body?.phone, orgId);
   }
 }

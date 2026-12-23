@@ -37,6 +37,13 @@ const routes = [
     redirect: "/crm/settings",
   },
   {
+    path: "/settings/custom-fields",
+    name: "CustomFields",
+    component: () =>
+      import(/* webpackChunkName: "settings" */ "../views/settings/CustomFieldsView.vue"),
+    meta: { title: "Maxsus maydonlar" + appname, permission: "settings.manage" },
+  },
+  {
     path: "/groups",
     name: "Groups",
     component: () => import(/* webpackChunkName: "groups" */ "../views/groups/GroupsList.vue"),
@@ -52,7 +59,7 @@ const routes = [
     path: "/employees",
     name: "Employees",
     component: () => import(/* webpackChunkName: "employees" */ "../views/hr/EmployeesList.vue"),
-    meta: { title: "Xodimlar & Oylik" + appname },
+    meta: { title: "Xodimlar & Oylik" + appname, permission: "settings.manage" },
   },
   {
     path: "/contracts",

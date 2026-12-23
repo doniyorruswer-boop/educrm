@@ -8,7 +8,7 @@ import {
   MaxLength,
   IsDateString,
 } from 'class-validator';
-import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, PickType } from '@nestjs/swagger';
 import { PaymentMethod, PaymentCategory } from '@prisma/client';
 import { PaginationDto } from '../../common/dto/pagination.dto';
 
@@ -41,12 +41,12 @@ export class CreatePaymentDto {
   @ApiPropertyOptional({ description: 'To\'lov usuli', enum: PaymentMethod, default: PaymentMethod.CASH })
   @IsEnum(PaymentMethod)
   @IsOptional()
-  method?: PaymentMethod = PaymentMethod.CASH;
+  method?: PaymentMethod;
 
   @ApiPropertyOptional({ description: 'To\'lov toifasi', enum: PaymentCategory, default: PaymentCategory.TUITION })
   @IsEnum(PaymentCategory)
   @IsOptional()
-  category?: PaymentCategory = PaymentCategory.TUITION;
+  category?: PaymentCategory;
 
   @ApiPropertyOptional({ description: 'Shartnoma IDsi' })
   @IsString()
@@ -70,7 +70,8 @@ export class CreatePaymentDto {
   notes?: string;
 }
 
-export class UpdatePaymentDto extends PartialType(CreatePaymentDto) {}
+/** A saved amount is corrected by a void or a refund, never by an edit. */
+export class UpdatePaymentDto extends PickType(CreatePaymentDto, ['method', 'category', 'notes']) {}
 
 export class QueryPaymentDto extends PaginationDto {
   @ApiPropertyOptional({ description: 'O\'quvchi IDsi bo\'yicha filter' })

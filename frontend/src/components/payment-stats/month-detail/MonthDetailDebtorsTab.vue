@@ -58,7 +58,7 @@
               {{ formatUZS(d.debtAmount) }}
             </td>
             <td class="py-3 px-4 text-gray-700 dark:text-gray-300 font-medium">
-              {{ d.parentName }}
+              {{ d.parentName || "-" }}
             </td>
             <td class="py-3 px-4">
               <a
@@ -69,13 +69,8 @@
                 {{ d.parentPhone }}
               </a>
             </td>
-            <td class="py-3 px-4 text-center">
-              <span
-                class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300"
-              >
-                {{ d.delayDays }} kun kechikkan
-              </span>
-            </td>
+            <!-- To'lov muddati bazada saqlanmaydi, shuning uchun kechikish hisoblanmaydi -->
+            <td class="py-3 px-4 text-center text-gray-400">-</td>
             <td class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
               <AppButton
                 size="sm"

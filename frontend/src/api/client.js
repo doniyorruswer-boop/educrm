@@ -2,6 +2,7 @@ import { API_CONFIG, getApiBaseUrl } from "@/config/api.config";
 import { HTTP_METHODS, HTTP_STATUS } from "@/constants/http.constants";
 import { STORAGE_KEYS } from "@/constants/storage.constants";
 import { UI_MESSAGES } from "@/constants/ui.constants";
+import toast from "@/utils/toast";
 
 function getToken() {
   return localStorage.getItem(STORAGE_KEYS.TOKEN);
@@ -50,22 +51,27 @@ async function executeTokenRefresh() {
   return refreshPromise;
 }
 
+const LOAD_ERROR_PAUSE_MS = 5000;
+let lastLoadErrorAt = 0;
+
+/** Ro'yxat yuklanmasa, "bo'sh" ko'rinmasin: bitta sahifaning bir nechta xatosi bir marta aytiladi. */
+function reportLoadError(status) {
+  const isExpected = [
+    HTTP_STATUS.UNAUTHORIZED,
+    HTTP_STATUS.FORBIDDEN,
+    HTTP_STATUS.NOT_FOUND,
+  ].includes(status);
+  if (isExpected || Date.now() - lastLoadErrorAt < LOAD_ERROR_PAUSE_MS) return;
+  lastLoadErrorAt = Date.now();
+  toast.error(status ? UI_MESSAGES.LOAD_ERROR : UI_MESSAGES.LOAD_NETWORK_ERROR);
+}
+
 async function request(endpoint, options = {}) {
   const token = getToken();
-
-  let orgId = "";
-  try {
-    const rawOrg = localStorage.getItem(STORAGE_KEYS.ORGANIZATION);
-    if (rawOrg) {
-      const parsed = JSON.parse(rawOrg);
-      if (parsed?.id) orgId = parsed.id;
-    }
-  } catch (e) {}
 
   const headers = {
     "Content-Type": "application/json",
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...(orgId ? { "x-organization-id": orgId } : {}),
     ...options.headers,
   };
 
@@ -135,6 +141,7 @@ async function request(endpoint, options = {}) {
     return await response.json();
   } catch (err) {
     console.warn(`API Error [${endpoint}]:`, err.message);
+    if (options.method === HTTP_METHODS.GET) reportLoadError(err.response?.status);
     throw err;
   }
 }

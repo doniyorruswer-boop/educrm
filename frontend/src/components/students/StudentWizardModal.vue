@@ -673,32 +673,96 @@
       </div>
     </Transition>
   </Teleport>
+  <AppConfirmModal
+    ref="existingStudentModal"
+    title="Bu telefon raqami bazada bor"
+    :message="existingStudentName"
+    description="Yangi o'quvchi ochilmaydi. Guruh va to'lov shu o'quvchiga yoziladi, uning ma'lumotlari o'zgarmaydi."
+    confirm-text="Shu o'quvchiga yozish"
+    variant="primary"
+    @confirm="enrollExistingStudent"
+  />
 </template>
 
 <script>
 import { Icon } from "@iconify/vue";
 
-import {
-  coursesApi,
-  groupsApi,
-  leadsApi,
-  paymentsApi,
-  studentsApi,
-  usersApi,
-} from "@/api/services";
+import { coursesApi, groupsApi, usersApi } from "@/api/services";
 import AppButton from "@/components/common/AppButton.vue";
+import AppConfirmModal from "@/components/common/AppConfirmModal.vue";
 import FormCurrencyInput from "@/components/FormCurrencyInput.vue";
 import FormDatePicker from "@/components/FormDatePicker.vue";
 import FormInput from "@/components/FormInput.vue";
 import FormSelect from "@/components/FormSelect.vue";
 import FormTimePicker from "@/components/FormTimePicker.vue";
+import { useStudentEnrollment } from "@/composables/useStudentEnrollment";
 import { getPaymentMethodOptions } from "@/config/paymentMethods";
 import { useTenantStore } from "@/store/tenant";
+import toast from "@/utils/toast";
+
+/** Har ochilishda yangi forma: avvalgi o'quvchining ma'lumoti keyingisiga o'tib qolmaydi */
+function createEmptyForm() {
+  const today = new Date();
+  const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+
+  return {
+    leadId: null,
+    firstName: "",
+    lastName: "",
+    middleName: "",
+    phone: "",
+    email: "",
+    birthDate: "",
+    gender: "MALE",
+    nationality: "O'zbek",
+    enrolledDate: todayStr,
+    status: "ACTIVE",
+    // Hujjatlar
+    certSeries: "I-TN",
+    certNumber: "",
+    passportNumber: "",
+    pinfl: "",
+    // Ota-ona ma'lumotlari
+    parentName: "",
+    parentKinship: "Otasi",
+    parentPhone: "",
+    parentWorkplace: "",
+    parentPassport: "",
+    parentPinfl: "",
+    parentPassportDate: "",
+    parentPassportGiven: "",
+    // Yashash manzili
+    region: "Toshkent shahri",
+    city: "",
+    address: "",
+    // Ta'lim / Sinf / Bog'cha
+    schoolClass: "1-sinf",
+    classLetter: "A",
+    studyLanguage: "O'zbek",
+    schoolShift: "1-smena",
+    teacherId: "",
+    kindergartenGroup: "Mittivoylar guruhi (3-4 yosh)",
+    attendanceSchedule: "FULL_DAY",
+    dietNotes: "",
+    courseId: "",
+    groupId: "",
+    level: "INTERMEDIATE",
+    contactTime: "",
+    studyDays: ["Du", "Ch", "Ju"],
+    // Shartnoma va To'lov
+    contractNumber: "",
+    enablePayment: true,
+    initialPayment: "",
+    paymentMethod: "PAYME",
+    notes: "",
+  };
+}
 
 export default {
   name: "StudentWizardModal",
   components: {
     AppButton,
+    AppConfirmModal,
     Icon,
     FormInput,
     FormSelect,
@@ -708,9 +772,6 @@ export default {
   },
   emits: ["close", "saved"],
   data() {
-    const today = new Date();
-    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-
     return {
       isOpen: false,
       saving: false,
@@ -748,61 +809,9 @@ export default {
         { value: "Sirdaryo viloyati", label: "Sirdaryo viloyati" },
         { value: "Qoraqalpog'iston Respublikasi", label: "Qoraqalpog'iston Respublikasi" },
       ],
-      isExistingStudent: false,
-      existingStudentId: null,
-      existingPaymentId: null,
-      existingPaymentAmount: null,
-      form: {
-        leadId: null,
-        firstName: "",
-        lastName: "",
-        middleName: "",
-        phone: "",
-        email: "",
-        birthDate: "2016-09-01",
-        gender: "MALE",
-        nationality: "O'zbek",
-        enrolledDate: todayStr,
-        status: "ACTIVE",
-        // Hujjatlar
-        certSeries: "I-TN",
-        certNumber: "",
-        passportNumber: "",
-        pinfl: "",
-        // Ota-ona ma'lumotlari
-        parentName: "",
-        parentKinship: "Otasi",
-        parentPhone: "",
-        parentWorkplace: "",
-        parentPassport: "",
-        parentPinfl: "",
-        parentPassportDate: "",
-        parentPassportGiven: "",
-        // Yashash manzili
-        region: "Toshkent shahri",
-        city: "",
-        address: "",
-        // Ta'lim / Sinf / Bog'cha
-        schoolClass: "1-sinf",
-        classLetter: "A",
-        studyLanguage: "O'zbek",
-        schoolShift: "1-smena",
-        teacherId: "",
-        kindergartenGroup: "Mittivoylar guruhi (3-4 yosh)",
-        attendanceSchedule: "FULL_DAY",
-        dietNotes: "",
-        courseId: "",
-        groupId: "",
-        level: "INTERMEDIATE",
-        contactTime: "",
-        studyDays: ["Du", "Ch", "Ju"],
-        // Shartnoma va To'lov
-        contractNumber: "",
-        enablePayment: true,
-        initialPayment: "",
-        paymentMethod: "PAYME",
-        notes: "",
-      },
+      enrollment: useStudentEnrollment(),
+      existingStudent: null,
+      form: createEmptyForm(),
     };
   },
   computed: {
@@ -856,6 +865,14 @@ export default {
         { id: 3, title: "Ota-ona va Manzil", shortTitle: "Oila & Manzil" },
         { id: 4, title: "Shartnoma va To'lov", shortTitle: "To'lov" },
       ];
+    },
+    existingStudentName() {
+      const { firstName = "", lastName = "" } = this.existingStudent || {};
+      return `${firstName} ${lastName}`.trim();
+    },
+    defaultPayment() {
+      if (this.isSchool) return 3200000;
+      return this.isKindergarten ? 1800000 : 850000;
     },
     currentStepTitle() {
       return this.dynamicSteps[this.currentStep - 1]?.title || "";
@@ -942,132 +959,55 @@ export default {
     },
     async open(initialData = null) {
       this.currentStep = 1;
+      this.enrollment = useStudentEnrollment();
+      this.existingStudent = null;
+      this.form = {
+        ...createEmptyForm(),
+        contractNumber: this.createContractNumber(),
+        initialPayment: this.defaultPayment,
+        ...(initialData ? this.formFromLead(initialData) : {}),
+      };
       this.isOpen = true;
-      this.isExistingStudent = false;
-      this.existingStudentId = null;
-      this.existingPaymentId = null;
-      this.existingPaymentAmount = null;
-
-      // Load references
-      try {
-        const [cRes, gRes, tRes] = await Promise.all([
-          coursesApi.getAll().catch(() => []),
-          groupsApi.getAll().catch(() => []),
-          usersApi.getAll({ role: "TEACHER" }).catch(() => []),
-        ]);
-        this.courses = cRes || [];
-        this.groups = gRes || [];
-        this.teachers = tRes || [];
-      } catch (e) {
-        console.error(e);
-      }
-
+      await this.loadReferences();
       if (initialData) {
-        if (initialData.phone) {
-          try {
-            const sRes = await studentsApi.getAll({ search: initialData.phone });
-            if (Array.isArray(sRes)) {
-              const matched = sRes.find((s) => s.phone === initialData.phone);
-              if (matched) {
-                this.isExistingStudent = true;
-                this.existingStudentId = matched.id;
-                try {
-                  const pRes = await paymentsApi.getAll({ studentId: matched.id });
-                  if (Array.isArray(pRes) && pRes.length > 0) {
-                    this.existingPaymentId = pRes[0].id;
-                    this.existingPaymentAmount = pRes[0].amount;
-                  }
-                } catch (pErr) {
-                  console.error("To'lovlarni tekshirishda xatolik:", pErr);
-                }
-              }
-            }
-          } catch (err) {
-            console.error("Mavjud o'quvchini tekshirishda xatolik:", err);
-          }
-        }
-
-        const nameParts = (initialData.fullName || "").trim().split(" ");
-        const firstName = nameParts[0] || initialData.firstName || "";
-        const lastName = nameParts[1] || initialData.lastName || "";
-        const middleName = nameParts.slice(2).join(" ") || "";
-
-        let defaultPay = initialData.amount;
-        if (!defaultPay) {
-          defaultPay = this.isSchool ? 3200000 : this.isKindergarten ? 1800000 : 850000;
-        }
-
-        this.form = {
-          leadId: initialData.id || null,
-          firstName,
-          lastName,
-          middleName,
-          phone: initialData.phone || "",
-          email: initialData.email || "",
-          birthDate: this.isKindergarten
-            ? "2021-05-15"
-            : this.isSchool
-              ? "2016-09-01"
-              : "2004-01-01",
-          gender: "MALE",
-          nationality: "O'zbek",
-          enrolledDate: this.form.enrolledDate,
-          status: "ACTIVE",
-          certSeries: "I-TN",
-          certNumber: `${Math.floor(1000000 + Math.random() * 9000000)}`,
-          passportNumber: "",
-          pinfl: "",
-          parentName: initialData.parentName || "",
-          parentKinship: "Otasi",
-          parentPhone: initialData.phone || "",
-          parentWorkplace: "",
-          parentPassport: "",
-          parentPinfl: "",
-          parentPassportDate: "",
-          parentPassportGiven: "",
-          region: "Toshkent shahri",
-          city: "",
-          address: initialData.address || "",
-          schoolClass: initialData.courseName?.includes("sinf") ? initialData.courseName : "1-sinf",
-          classLetter: "A",
-          studyLanguage: "O'zbek",
-          schoolShift: "1-smena",
-          teacherId: this.teachers[0]?.id || "",
-          kindergartenGroup: initialData.courseName?.includes("guruh")
-            ? initialData.courseName
-            : "Mittivoylar guruhi (3-4 yosh)",
-          attendanceSchedule: "FULL_DAY",
-          dietNotes: "",
-          courseId: initialData.courseId || initialData.course?.id || this.courses[0]?.id || "",
-          groupId: "",
-          level: "INTERMEDIATE",
-          contactTime: "14:00 - 16:00",
-          studyDays: ["Du", "Ch", "Ju"],
-          contractNumber: this.isSchool
-            ? `MSH-${Date.now().toString().slice(-4)}`
-            : this.isKindergarten
-              ? `BSH-${Date.now().toString().slice(-4)}`
-              : `SH-${Date.now().toString().slice(-4)}`,
-          enablePayment: true,
-          initialPayment: defaultPay,
-          paymentMethod: "PAYME",
-          notes: initialData.notes || "",
-        };
-      } else {
-        this.form.leadId = null;
-        this.form.firstName = "";
-        this.form.lastName = "";
-        this.form.middleName = "";
-        this.form.phone = "";
-        this.form.email = "";
-        this.form.contractNumber = this.isSchool
-          ? `MSH-${Date.now().toString().slice(-4)}`
-          : this.isKindergarten
-            ? `BSH-${Date.now().toString().slice(-4)}`
-            : `SH-${Date.now().toString().slice(-4)}`;
-        this.form.enablePayment = true;
-        this.form.initialPayment = this.isSchool ? 3200000 : this.isKindergarten ? 1800000 : 850000;
+        this.form.courseId ||= this.courses[0]?.id || "";
+        this.form.teacherId ||= this.teachers[0]?.id || "";
       }
+    },
+    async loadReferences() {
+      const [courses, groups, teachers] = await Promise.all([
+        coursesApi.getAll().catch(() => []),
+        groupsApi.getAll().catch(() => []),
+        usersApi.getAll({ role: "TEACHER" }).catch(() => []),
+      ]);
+      this.courses = courses || [];
+      this.groups = groups || [];
+      this.teachers = teachers || [];
+    },
+    createContractNumber() {
+      const prefix = this.isSchool ? "MSH" : this.isKindergarten ? "BSH" : "SH";
+      return `${prefix}-${Date.now().toString().slice(-4)}`;
+    },
+    formFromLead(lead) {
+      const nameParts = (lead.fullName || "").trim().split(" ");
+      const form = {
+        leadId: lead.id || null,
+        firstName: nameParts[0] || lead.firstName || "",
+        lastName: nameParts[1] || lead.lastName || "",
+        middleName: nameParts.slice(2).join(" "),
+        phone: lead.phone || "",
+        email: lead.email || "",
+        parentName: lead.parentName || "",
+        parentPhone: lead.phone || "",
+        address: lead.address || "",
+        courseId: lead.courseId || lead.course?.id || "",
+        contactTime: "14:00 - 16:00",
+        initialPayment: lead.amount || this.defaultPayment,
+        notes: lead.notes || "",
+      };
+      if (lead.courseName?.includes("sinf")) form.schoolClass = lead.courseName;
+      if (lead.courseName?.includes("guruh")) form.kindergartenGroup = lead.courseName;
+      return form;
     },
     close() {
       this.isOpen = false;
@@ -1093,230 +1033,88 @@ export default {
         this.currentStep--;
       }
     },
+    buildNotes() {
+      const f = this.form;
+      const certificate = f.certNumber ? ` Metrika: ${f.certSeries} ${f.certNumber}.` : "";
+      const parent = `Ota-ona: ${f.parentName} (${f.parentKinship}, ${f.parentPhone}).`;
+      let details = "";
+      if (this.isSchool) {
+        details = `Sinf: ${f.schoolClass} (${f.classLetter}). Til: ${f.studyLanguage}.${certificate} ${parent}`;
+      } else if (this.isKindergarten) {
+        details = `Guruh: ${f.kindergartenGroup}. Tartib: ${f.attendanceSchedule}.${certificate} Parhez: ${f.dietNotes || "Oddiy"}. ${parent}`;
+      }
+      return `${details} ${f.notes || ""}`.trim() || undefined;
+    },
+    buildStudent() {
+      const f = this.form;
+      const text = (value) => (value || "").trim() || undefined;
+      return {
+        firstName: f.firstName.trim(),
+        lastName: text(f.lastName) || "—",
+        phone: f.phone.trim(),
+        email: text(f.email),
+        birthDate: f.birthDate || undefined,
+        enrolledDate: f.enrolledDate || undefined,
+        passportNumber: text(f.passportNumber) || text(f.certNumber),
+        pinfl: text(f.pinfl),
+        gender: f.gender,
+        status: f.status,
+        level: f.level || undefined,
+        contactTime: f.contactTime || undefined,
+        studyDays: f.studyDays,
+        contractNumber: text(f.contractNumber),
+        region: f.region || undefined,
+        city: text(f.city),
+        address: text(f.address),
+        parentName: text(f.parentName),
+        parentPhone: text(f.parentPhone),
+        notes: this.buildNotes(),
+      };
+    },
+    buildPayment() {
+      if (!this.form.enablePayment) return null;
+      return {
+        amount: Number(this.form.initialPayment),
+        method: this.form.paymentMethod || "PAYME",
+        notes: this.isSchool
+          ? "Maktab boshlang'ich oylik to'lovi"
+          : this.isKindergarten
+            ? "Bog'cha oylik to'lovi"
+            : "O'quv kursi to'lovi",
+      };
+    },
     async submitWizard() {
+      if (this.saving) return;
+      const payment = this.buildPayment();
+      if (payment && !(payment.amount > 0)) {
+        toast.error("To'lov summasini kiriting yoki to'lov belgisini olib tashlang");
+        return;
+      }
       this.saving = true;
       try {
-        let fullNotes = this.form.notes || "";
-        if (this.isSchool) {
-          fullNotes =
-            `Sinf: ${this.form.schoolClass} (${this.form.classLetter}). Til: ${this.form.studyLanguage}. Metrika: ${this.form.certSeries} ${this.form.certNumber}. Ota-ona: ${this.form.parentName} (${this.form.parentKinship}, ${this.form.parentPhone}). ` +
-            fullNotes;
-        } else if (this.isKindergarten) {
-          fullNotes =
-            `Guruh: ${this.form.kindergartenGroup}. Tartib: ${this.form.attendanceSchedule}. Metrika: ${this.form.certSeries} ${this.form.certNumber}. Parhez: ${this.form.dietNotes || "Oddiy"}. Ota-ona: ${this.form.parentName} (${this.form.parentKinship}, ${this.form.parentPhone}). ` +
-            fullNotes;
+        const student = this.buildStudent();
+        this.existingStudent = await this.enrollment.findExisting(student.phone);
+        if (this.existingStudent) {
+          this.$refs.existingStudentModal.open();
+          return;
         }
-        const safeNotes = fullNotes.trim() || undefined;
-
-        const payload = {
-          firstName: (this.form.firstName || "").trim(),
-          lastName: (this.form.lastName || "").trim() || "—",
-          phone: (this.form.phone || "").trim(),
-          email: (this.form.email || "").trim() || undefined,
-          passportNumber:
-            (this.form.passportNumber || this.form.certNumber || "").trim() || undefined,
-          pinfl: (this.form.pinfl || "").trim() || undefined,
-          gender: this.form.gender || "MALE",
-          status: this.form.status || "ACTIVE",
-          level: this.form.level || undefined,
-          contactTime: this.form.contactTime || undefined,
-          studyDays: this.form.studyDays || [],
-          contractNumber: (this.form.contractNumber || "").trim() || undefined,
-          region: this.form.region || undefined,
-          city: this.form.city || undefined,
-          address: this.form.address || undefined,
-          workplace: this.form.workplace || undefined,
-          source: this.form.source || undefined,
-          parentName: (this.form.parentName || "").trim() || undefined,
-          parentPhone: (this.form.parentPhone || "").trim() || undefined,
-          notes: safeNotes,
-          initialGroupId: this.form.groupId || undefined,
-        };
-
-        let student = null;
-        try {
-          if (this.existingStudentId) {
-            student = await studentsApi.update(this.existingStudentId, payload);
-          } else {
-            student = await studentsApi.create(payload);
-          }
-        } catch (apiErr) {
-          console.warn("Backend API da saqlashda ogohlantirish, lokal saqlanmoqda:", apiErr);
-          student = {
-            id: this.existingStudentId || `student-${Date.now()}`,
-            ...payload,
-          };
-        }
-
-        // Persist enrolled student to local storage so Students page reflects it immediately
-        try {
-          let savedStudents = [];
-          const rawS = localStorage.getItem("educrm_students_store");
-          if (rawS) savedStudents = JSON.parse(rawS);
-
-          const matchedGroup = this.groups.find((g) => g.id === this.form.groupId);
-          const studentEntry = {
-            id: student?.id || `student-${Date.now()}`,
-            firstName: this.form.firstName,
-            lastName: this.form.lastName || "",
-            phone: this.form.phone,
-            parentName: this.form.parentName || "",
-            parentPhone: this.form.parentPhone || "",
-            address: this.form.address || "",
-            balance: Number(this.form.initialPayment) || 0,
-            status: this.form.status || "ACTIVE",
-            enrollments: matchedGroup
-              ? [
-                  {
-                    id: `en-${Date.now()}`,
-                    group: { name: matchedGroup.name || matchedGroup.title || "Guruh" },
-                  },
-                ]
-              : [],
-            createdAt: new Date().toISOString(),
-          };
-
-          const sIdx = savedStudents.findIndex(
-            (s) => s.phone === this.form.phone || (student?.id && s.id === student.id)
-          );
-          if (sIdx !== -1) {
-            savedStudents[sIdx] = { ...savedStudents[sIdx], ...studentEntry };
-          } else {
-            savedStudents.unshift(studentEntry);
-          }
-          localStorage.setItem("educrm_students_store", JSON.stringify(savedStudents));
-        } catch (e) {
-          console.error("Local student storage error:", e);
-        }
-
-        if (this.form.groupId && student && student.id) {
-          try {
-            await groupsApi.addStudent(this.form.groupId, student.id);
-          } catch (gErr) {
-            console.error("Guruhga biriktirishda xatolik:", gErr);
-          }
-        }
-
-        if (Number(this.form.initialPayment) > 0 && student && student.id) {
-          try {
-            const payAmount = Number(this.form.initialPayment);
-            if (this.existingPaymentId) {
-              await paymentsApi
-                .update(this.existingPaymentId, {
-                  amount: payAmount,
-                  method: this.form.paymentMethod || "PAYME",
-                })
-                .catch(() => {});
-            } else {
-              await paymentsApi
-                .create({
-                  studentId: student.id,
-                  amount: payAmount,
-                  method: this.form.paymentMethod || "PAYME",
-                  status: "PAID",
-                  notes: this.isSchool
-                    ? "Maktab boshlang'ich oylik to'lovi"
-                    : this.isKindergarten
-                      ? "Bog'cha oylik to'lovi"
-                      : "O'quv kursi to'lovi",
-                })
-                .catch(() => {});
-            }
-          } catch (payErr) {
-            console.error("To'lovni saqlashda xatolik:", payErr);
-          }
-        }
-
-        const paymentAmount =
-          this.form.initialPayment !== undefined &&
-          this.form.initialPayment !== null &&
-          this.form.initialPayment !== ""
-            ? Number(this.form.initialPayment)
-            : undefined;
-
-        if (this.form.leadId) {
-          try {
-            await leadsApi
-              .update(this.form.leadId, {
-                status: "ENROLLED",
-                amount: paymentAmount,
-              })
-              .catch(() => {});
-
-            // Also update persistent leads store for all types
-            const types = ["COURSE_CENTER", "SCHOOL", "KINDERGARTEN"];
-            for (const t of types) {
-              const storageKey = `educrm_leads_store_${t}`;
-              const raw = localStorage.getItem(storageKey);
-              if (raw) {
-                const leads = JSON.parse(raw);
-                const idx = leads.findIndex((l) => String(l.id) === String(this.form.leadId));
-                if (idx !== -1) {
-                  const fullName =
-                    `${this.form.firstName || ""} ${this.form.lastName || ""}`.trim();
-                  leads[idx].status = "ENROLLED";
-                  leads[idx].stage = "ENROLLED";
-                  if (paymentAmount !== undefined) {
-                    leads[idx].amount = paymentAmount;
-                  }
-                  if (fullName) leads[idx].fullName = fullName;
-                  if (this.form.firstName) leads[idx].firstName = this.form.firstName;
-                  if (this.form.lastName) leads[idx].lastName = this.form.lastName;
-                  if (this.form.phone) leads[idx].phone = this.form.phone;
-                  if (this.form.parentName) leads[idx].parentName = this.form.parentName;
-                  if (this.form.parentPhone) leads[idx].parentPhone = this.form.parentPhone;
-                  if (this.form.address) leads[idx].address = this.form.address;
-
-                  if (this.isSchool) {
-                    leads[idx].courseName =
-                      `${this.form.schoolClass} (${this.form.studyLanguage || "O'zbek"})`;
-                  } else if (this.isKindergarten) {
-                    leads[idx].courseName = `${this.form.kindergartenGroup}`;
-                  } else if (this.form.courseId) {
-                    const courseObj = this.courses.find((c) => c.id === this.form.courseId);
-                    if (courseObj) {
-                      leads[idx].courseName = courseObj.name || courseObj.title;
-                      leads[idx].courseId = this.form.courseId;
-                    }
-                  }
-
-                  localStorage.setItem(storageKey, JSON.stringify(leads));
-                }
-              }
-            }
-          } catch (lErr) {
-            console.error("Lid statusini yangilashda xatolik:", lErr);
-          }
-        }
-
-        this.$emit("saved", {
-          ...(student || { firstName: this.form.firstName, lastName: this.form.lastName }),
-          leadId: this.form.leadId,
-          phone: this.form.phone,
-          amount: paymentAmount,
-          initialPayment: paymentAmount,
+        const saved = await this.enrollment.enroll({
+          student,
+          groupId: this.form.groupId,
+          payment,
         });
+        this.$emit("saved", { ...saved, leadId: this.form.leadId, amount: payment?.amount });
         this.close();
       } catch (err) {
-        console.error("Wizardda xatolik:", err);
-        const paymentAmount =
-          this.form.initialPayment !== undefined &&
-          this.form.initialPayment !== null &&
-          this.form.initialPayment !== ""
-            ? Number(this.form.initialPayment)
-            : undefined;
-        this.$emit("saved", {
-          firstName: this.form.firstName,
-          lastName: this.form.lastName,
-          leadId: this.form.leadId,
-          phone: this.form.phone,
-          amount: paymentAmount,
-          initialPayment: paymentAmount,
-        });
-        this.close();
+        toast.error(err.message);
       } finally {
         this.saving = false;
       }
+    },
+    enrollExistingStudent() {
+      this.$refs.existingStudentModal.close();
+      this.enrollment.useExisting(this.existingStudent);
+      return this.submitWizard();
     },
   },
 };

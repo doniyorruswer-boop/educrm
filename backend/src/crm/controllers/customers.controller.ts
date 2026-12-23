@@ -18,6 +18,8 @@ import { ModuleGuard } from "../../auth/module.guard";
 import { RequirePermissions } from "../../auth/permissions.decorator";
 import { RequireModule } from "../../auth/module.decorator";
 import { CurrentTenant } from "../../auth/tenant.decorator";
+import { CurrentBranch } from "../../auth/branch.decorator";
+import { BranchContext } from "../../auth/branch-access";
 import { CreateCustomerDto, UpdateCustomerDto, QueryCustomerDto } from "../dto/customer.dto";
 
 @UseGuards(JwtAuthGuard, ModuleGuard, PermissionsGuard)
@@ -28,14 +30,22 @@ export class CustomersController {
 
   @Get()
   @RequirePermissions("crm.view")
-  findAll(@CurrentTenant() orgId: string, @Query() query: QueryCustomerDto) {
-    return this.customersService.findAll({ ...query, orgId });
+  findAll(
+    @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
+    @Query() query: QueryCustomerDto
+  ) {
+    return this.customersService.findAll({ ...query, orgId }, branchCtx);
   }
 
   @Get(":id")
   @RequirePermissions("crm.view")
-  findOne(@Param("id") id: string, @CurrentTenant() orgId: string) {
-    return this.customersService.findOne(id, orgId);
+  findOne(
+    @Param("id") id: string,
+    @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext
+  ) {
+    return this.customersService.findOne(id, orgId, branchCtx);
   }
 
   @Post()
@@ -43,9 +53,10 @@ export class CustomersController {
   create(
     @Body() body: CreateCustomerDto,
     @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
     @Request() req: AuthenticatedRequest
   ) {
-    return this.customersService.create(body, orgId, req.user?.id);
+    return this.customersService.create(body, orgId, branchCtx, req.user?.id);
   }
 
   @Put(":id")
@@ -54,9 +65,10 @@ export class CustomersController {
     @Param("id") id: string,
     @Body() body: UpdateCustomerDto,
     @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
     @Request() req: AuthenticatedRequest
   ) {
-    return this.customersService.update(id, body, orgId, req.user?.id);
+    return this.customersService.update(id, body, orgId, branchCtx, req.user?.id);
   }
 
   @Delete(":id")
@@ -64,9 +76,10 @@ export class CustomersController {
   remove(
     @Param("id") id: string,
     @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
     @Request() req: AuthenticatedRequest
   ) {
-    return this.customersService.remove(id, orgId, req.user?.id);
+    return this.customersService.remove(id, orgId, branchCtx, req.user?.id);
   }
 
   @Post(":id/restore")
@@ -74,8 +87,9 @@ export class CustomersController {
   restore(
     @Param("id") id: string,
     @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
     @Request() req: AuthenticatedRequest
   ) {
-    return this.customersService.restore(id, orgId, req.user?.id);
+    return this.customersService.restore(id, orgId, branchCtx, req.user?.id);
   }
 }

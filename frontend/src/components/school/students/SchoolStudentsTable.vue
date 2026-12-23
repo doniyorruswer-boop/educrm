@@ -40,7 +40,8 @@ const { formatMoney } = useFormatters();
   >
     <AppTable
       :columns="columns"
-      :rows="rows"
+      :data="rows"
+      :pagination="false"
       :model-value="selectedIds"
       selectable
       empty-text="O'quvchilar topilmadi"
@@ -53,7 +54,7 @@ const { formatMoney } = useFormatters();
 
       <!-- Sinf -->
       <template #cell(className)="{ row }">
-        <AppGroupBadge :name="row.className" />
+        <AppGroupBadge :name="row.className || 'Sinfsiz'" />
       </template>
 
       <!-- Bosqich -->

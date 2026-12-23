@@ -147,7 +147,7 @@ Domain Types        ->  src/types/             TypeScript interfaces, types, enu
 ### 8. 🔒 Check Security (Multi-Tenancy & Sanitization)
 
 - **Multi-Tenant Isolation:**
-  - Verify that all API requests contain the required multi-tenant headers (`x-tenant-id`) managed by `@/api/client.js`.
+  - Verify that the tenant comes only from the verified JWT (`PHASE_1`): no request sends or trusts a tenant header such as `x-organization-id`.
   - Never bypass tenant filters or expose cross-organization data.
 - **Authorization & RBAC:**
   - Check permissions before displaying sensitive action buttons (e.g. Delete, Refund, Export).

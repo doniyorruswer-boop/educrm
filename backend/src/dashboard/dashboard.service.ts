@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { PaymentStatus, AttendanceStatus } from '@prisma/client';
+import { PaymentStatus, AttendanceStatus, Prisma, TransactionType } from '@prisma/client';
 import { BranchContext, buildBranchWhere } from '../auth/branch-access';
 
 @Injectable()
@@ -118,6 +118,7 @@ export class DashboardService {
       inquiryLeads,
       trialLeads,
       contractList,
+      refunds,
     ] = await Promise.all([
       // 1. Total active students
       this.prisma.student.count({ where: { deletedAt: null, status: 'ACTIVE', ...orgWhere, ...branchWhere } }),
@@ -276,25 +277,27 @@ export class DashboardService {
       }),
       // 32. Inquiry leads for stage modal
       this.prisma.lead.findMany({
-        where: { deletedAt: null, ...orgWhere, ...branchWhere },
+        where: { deletedAt: null, createdAt: dateRangeFilter, ...orgWhere, ...branchWhere },
         take: 25,
         orderBy: { createdAt: 'desc' },
         include: { course: { select: { name: true } } },
       }),
       // 33. Trial leads for stage modal
       this.prisma.lead.findMany({
-        where: { deletedAt: null, status: { in: ['TRIAL_BOOKED', 'TRIAL_ATTENDED'] }, ...orgWhere, ...branchWhere },
+        where: { deletedAt: null, createdAt: dateRangeFilter, status: { in: ['TRIAL_BOOKED', 'TRIAL_ATTENDED'] }, ...orgWhere, ...branchWhere },
         take: 25,
         orderBy: { createdAt: 'desc' },
         include: { course: { select: { name: true } } },
       }),
       // 34. Contract list for stage modal
       this.prisma.contract.findMany({
-        where: { deletedAt: null, ...orgWhere, ...branchWhere },
+        where: { deletedAt: null, createdAt: dateRangeFilter, ...orgWhere, ...branchWhere },
         take: 25,
         orderBy: { createdAt: 'desc' },
         include: { student: { select: { firstName: true, lastName: true, phone: true } } },
       }),
+      // 35. Money given back from payments that still count as paid
+      this.findRefunds({ ...orgWhere, ...branchWhere }),
     ]);
 
     // Categories for expense breakdown
@@ -303,26 +306,23 @@ export class DashboardService {
       where: { id: { in: categoryIds }, organizationId: orgId },
     }) : [];
 
-    const totalRev = Number(totalRevenueAgg._sum.amount || 0);
-    const collectedThisMonth = Number(periodRevenueAgg._sum.amount || 0);
+    const totalRev = Number(totalRevenueAgg._sum.amount || 0) - refunds.sum();
+    const collectedThisMonth = Number(periodRevenueAgg._sum.amount || 0) - refunds.sum(r => r.paymentDate >= filterStart && r.paymentDate <= filterEnd);
     const totalExp = Number(totalExpensesAgg._sum.amount || 0);
     const periodExp = Number(periodExpensesAgg._sum.amount || 0);
     const totalDebt = Math.abs(Number(debtorsSumAgg._sum.balance || 0));
 
     // Calculate Real Monthly Plan based on active group course prices and student enrollments
-    const calculatedTuitionPlan = groupsWithDetails.reduce((acc, g) => {
+    const monthlyPlan = groupsWithDetails.reduce((acc, g) => {
       const price = Number(g.course?.price || 0);
       return acc + (price * g._count.enrollments);
     }, 0);
 
-    const monthlyPlan = calculatedTuitionPlan > 0
-      ? calculatedTuitionPlan
-      : (collectedThisMonth > 0 ? Math.round(collectedThisMonth * 1.2) : 10000000);
-
     const planPercentage = monthlyPlan > 0
       ? Math.min(100, Math.round((collectedThisMonth / monthlyPlan) * 100))
-      : (collectedThisMonth > 0 ? 100 : 0);
+      : 0;
 
+    // Centers that keep no contracts count the leads they enrolled in the same period
     const effectiveContractsCount = periodContracts > 0 ? periodContracts : periodEnrolledLeads;
 
     // Monthly Event Counters (100% Real from Database)
@@ -337,12 +337,11 @@ export class DashboardService {
 
     // Real Sales Funnel Calculations
     const allTimeEnrolledLeads = await this.prisma.lead.count({ where: { deletedAt: null, status: 'ENROLLED', ...orgWhere, ...branchWhere } });
-    const allTimeTrialLeads = await this.prisma.lead.count({ where: { deletedAt: null, status: { in: ['TRIAL_BOOKED', 'TRIAL_ATTENDED', 'ENROLLED'] }, ...orgWhere, ...branchWhere } });
 
-    const funnelInquiries = periodLeads > 0 ? periodLeads : totalLeadsCount;
-    const funnelTrials = periodTrials > 0 ? periodTrials : allTimeTrialLeads;
-    const funnelContracts = effectiveContractsCount > 0 ? effectiveContractsCount : allTimeEnrolledLeads;
-    const funnelPayments = periodPaymentsCount > 0 ? periodPaymentsCount : Number(totalRevenueAgg._sum.amount ? 1 : 0);
+    const funnelInquiries = periodLeads;
+    const funnelTrials = periodTrials;
+    const funnelContracts = effectiveContractsCount;
+    const funnelPayments = periodPaymentsCount;
 
     const funnelTrialsPercent = funnelInquiries > 0 ? Math.min(100, Math.round((funnelTrials / funnelInquiries) * 1000) / 10) : 0;
     const funnelContractsPercent = funnelTrials > 0 ? Math.min(100, Math.round((funnelContracts / funnelTrials) * 1000) / 10) : 0;
@@ -393,7 +392,7 @@ export class DashboardService {
         statusClass: 'bg-blue-100 text-blue-800 dark:bg-blue-950/80 dark:text-blue-200',
         date: new Date(c.createdAt).toLocaleDateString('uz-UZ'),
       })),
-      payments: (periodPayments.length > 0 ? periodPayments : allTimeRecentPayments).map(p => ({
+      payments: periodPayments.map(p => ({
         id: p.id,
         name: p.student ? `${p.student.firstName} ${p.student.lastName}` : p.customer ? `${p.customer.firstName} ${p.customer.lastName}` : 'Mijoz',
         phone: p.student?.phone || p.customer?.phone || '',
@@ -472,7 +471,8 @@ export class DashboardService {
         const d = new Date(p.paymentDate);
         return d.getFullYear() === m.year && d.getMonth() === m.month;
       });
-      const collected = paymentsInMonth.reduce((acc, p) => acc + Number(p.amount), 0);
+      const collected = paymentsInMonth.reduce((acc, p) => acc + Number(p.amount), 0) -
+        refunds.sum(r => r.paymentDate.getFullYear() === m.year && r.paymentDate.getMonth() === m.month);
       const isCurrent = m.key.toLowerCase() === selectedMonthKey;
 
       return {
@@ -489,7 +489,7 @@ export class DashboardService {
 
     const attendanceRate = attendancesTotal > 0
       ? Math.round(((attendancesPresent + attendancesLate * 0.5) / attendancesTotal) * 1000) / 10
-      : 100;
+      : 0;
 
     const leadConversionRate = totalLeadsCount > 0
       ? Math.round((allTimeEnrolledLeads / totalLeadsCount) * 100)
@@ -544,7 +544,7 @@ export class DashboardService {
       // Breakdown datasets
       paymentMethods: {
         labels: paymentMethodsAgg.map(p => p.method),
-        series: paymentMethodsAgg.map(p => Number(p._sum.amount || 0)),
+        series: paymentMethodsAgg.map(p => Number(p._sum.amount || 0) - refunds.sum(r => r.method === p.method)),
         counts: paymentMethodsAgg.map(p => p._count.id),
       },
       expenseCategories: {
@@ -699,7 +699,7 @@ export class DashboardService {
     return standardWidgets;
   }
 
-  async getPaymentStats(orgId: string, branchCtx?: BranchContext, year?: string) {
+  async getPaymentStats(orgId: string, branchCtx?: BranchContext, year?: string, month?: string) {
     const orgWhere = { organizationId: orgId };
     const branchWhere = branchCtx ? buildBranchWhere(branchCtx) : {};
 
@@ -725,10 +725,16 @@ export class DashboardService {
       { key: 'May', name: 'May', month: 4, year: acadEndYear },
     ];
 
+    // Classes are counted for the chosen month, or for the whole academic year
+    const wantedMonth = academicMonths.find((m) => m.key.toLowerCase() === month?.toLowerCase());
+    const classMonths = wantedMonth ? [wantedMonth] : academicMonths;
+    const isIn = (m: { month: number; year: number }, d: Date) => d.getFullYear() === m.year && d.getMonth() === m.month;
+
     const academicStartDate = new Date(acadStartYear, 7, 1, 0, 0, 0, 0);
     const academicEndDate = new Date(acadEndYear, 6, 31, 23, 59, 59, 999);
 
-    const payments = await this.prisma.payment.findMany({
+    const refunds = await this.findRefunds({ ...orgWhere, ...branchWhere });
+    const grossPayments = await this.prisma.payment.findMany({
       where: {
         ...orgWhere,
         ...branchWhere,
@@ -743,6 +749,7 @@ export class DashboardService {
         studentId: true,
       },
     });
+    const payments = grossPayments.map((p) => ({ ...p, amount: Number(p.amount) - refunds.sum((r) => r.id === p.id) }));
 
     const activeGroups = await this.prisma.group.findMany({
       where: {
@@ -767,11 +774,14 @@ export class DashboardService {
     const classesStats = activeGroups.map((g) => {
       const coursePrice = Number(g.course?.price || 0);
       const studentsCount = g.enrollments.length;
-      const groupPlan = coursePrice * studentsCount;
-      baselineMonthlyPlan += groupPlan;
+      baselineMonthlyPlan += coursePrice * studentsCount;
+      const groupPlan = coursePrice * studentsCount * classMonths.length;
 
       const studentIds = g.enrollments.map((e) => e.student.id);
-      const groupPayments = payments.filter((p) => p.studentId && studentIds.includes(p.studentId));
+      // shortcut: a payment has no group, so a student of two groups counts in both, link them to fix it
+      const groupPayments = payments.filter(
+        (p) => p.studentId && studentIds.includes(p.studentId) && classMonths.some((m) => isIn(m, p.paymentDate)),
+      );
       const groupCollected = groupPayments.reduce((acc, p) => acc + Number(p.amount), 0);
 
       const groupDebtors = g.enrollments
@@ -810,19 +820,12 @@ export class DashboardService {
       baselineMonthlyPlan = Math.round(totalContract / 10);
     }
 
-    if (baselineMonthlyPlan === 0) {
-      baselineMonthlyPlan = 15000000;
-    }
-
     const currentMonthIndex = now.getMonth();
     const currentYearNum = now.getFullYear();
 
     const months = academicMonths.map((m) => {
-      const paymentsInMonth = payments.filter((p) => {
-        const d = new Date(p.paymentDate);
-        return d.getFullYear() === m.year && d.getMonth() === m.month;
-      });
-      const collected = paymentsInMonth.reduce((acc, p) => acc + Number(p.amount), 0);
+      const paymentsInMonth = payments.filter((p) => isIn(m, p.paymentDate));
+      const collected = paymentsInMonth.reduce((acc, p) => acc + p.amount, 0);
       const plan = baselineMonthlyPlan;
 
       const isCurrentMonth = m.month === currentMonthIndex && m.year === currentYearNum;
@@ -863,7 +866,17 @@ export class DashboardService {
 
     const debtors = await this.prisma.student.findMany({
       where: { ...orgWhere, ...branchWhere, balance: { lt: 0 }, deletedAt: null },
-      select: { balance: true },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        phone: true,
+        parentName: true,
+        parentPhone: true,
+        balance: true,
+        enrollments: { where: { isActive: true }, take: 1, select: { group: { select: { name: true } } } },
+      },
+      orderBy: { balance: 'asc' },
     });
     const totalDebt = debtors.reduce((acc, d) => acc + Math.abs(Number(d.balance)), 0);
 
@@ -875,8 +888,29 @@ export class DashboardService {
       overallPercent,
       totalDebt,
       debtorsCount: debtors.length,
+      debtors: debtors.map((d) => ({
+        studentId: d.id,
+        studentName: `${d.firstName} ${d.lastName}`,
+        className: d.enrollments[0]?.group.name || 'Guruhsiz',
+        debtAmount: Math.abs(Number(d.balance)),
+        parentName: d.parentName,
+        parentPhone: d.parentPhone || d.phone,
+      })),
       months,
       classes: classesStats,
+    };
+  }
+
+  /** Partial refunds leave a payment "paid", so its income is the amount minus these. */
+  private async findRefunds(where: Prisma.PaymentWhereInput) {
+    const rows = await this.prisma.transaction.findMany({
+      where: { type: TransactionType.REFUND, payment: { ...where, status: PaymentStatus.PAID, deletedAt: null } },
+      select: { amount: true, payment: { select: { id: true, method: true, paymentDate: true } } },
+    });
+    type RefundedPayment = NonNullable<(typeof rows)[number]['payment']>;
+    return {
+      sum: (matches: (payment: RefundedPayment) => boolean = () => true) =>
+        rows.reduce((acc, r) => (r.payment && matches(r.payment) ? acc - Number(r.amount) : acc), 0),
     };
   }
 }

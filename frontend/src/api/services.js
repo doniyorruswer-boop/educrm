@@ -71,6 +71,8 @@ export const groupsApi = {
     api.post(API_ENDPOINTS.GROUPS.STUDENTS(groupId), { studentId }),
   removeStudent: (groupId, studentId) =>
     api.delete(API_ENDPOINTS.GROUPS.STUDENT_DETAIL(groupId, studentId)),
+  transferStudent: (groupId, targetGroupId, studentId) =>
+    api.post(API_ENDPOINTS.GROUPS.TRANSFER(groupId, targetGroupId, studentId)),
   generateLessons: (groupId, options = {}) =>
     api.post(API_ENDPOINTS.GROUPS.GENERATE_LESSONS(groupId), options),
 };

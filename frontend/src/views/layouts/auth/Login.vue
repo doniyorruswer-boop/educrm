@@ -25,20 +25,6 @@
               <div class="flex-1">
                 <div class="font-bold">Kirish rad etildi</div>
                 <div class="mt-0.5 leading-relaxed">{{ errorMessage }}</div>
-                <button
-                  v-if="
-                    errorMessage.includes('bloklangan') ||
-                    errorMessage.includes('bloklandi') ||
-                    errorMessage.includes('vaqtincha')
-                  "
-                  type="button"
-                  :disabled="unlocking"
-                  class="mt-2.5 inline-flex items-center gap-1 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold shadow-xs transition disabled:opacity-50"
-                  @click="unlockAccount"
-                >
-                  <Icon icon="solar:lock-unlocked-bold" class="w-3.5 h-3.5" />
-                  {{ unlocking ? "Chiqarilmoqda..." : "Hisobni hoziroq blokdan chiqarish" }}
-                </button>
               </div>
             </div>
 
@@ -129,21 +115,24 @@
 <script>
 import { Icon } from "@iconify/vue";
 
-import api from "@/api/client";
 import { authenticateParent } from "@/api/schoolParentsData";
 import BRAND_CONFIG from "@/config/brand.config";
 import { useAuthStore } from "@/store/auth";
+
+// Local development opens with the seed account; a production build starts empty.
+const DEV_LOGIN =
+  process.env.NODE_ENV === "development"
+    ? { email: BRAND_CONFIG.adminEmail, password: "admin123" }
+    : { email: "", password: "" };
 
 export default {
   name: "Login",
   components: { Icon },
   data() {
     return {
-      email: BRAND_CONFIG.adminEmail,
-      password: "admin123",
+      ...DEV_LOGIN,
       rememberMe: true,
       loading: false,
-      unlocking: false,
       errorMessage: "",
     };
   },
@@ -201,22 +190,6 @@ export default {
         this.$toast.error(msg, "Kirish rad etildi");
       } finally {
         this.loading = false;
-      }
-    },
-    async unlockAccount() {
-      this.unlocking = true;
-      try {
-        const res = await api.post("/auth/unlock", { identifier: this.email });
-        this.errorMessage = "";
-        this.$toast.success(
-          res?.message || "Hisobingiz blokdan chiqarildi! Endi qayta kirishingiz mumkin.",
-          "Blokdan chiqarildi"
-        );
-      } catch (err) {
-        const msg = err.response?.data?.message || "Blokdan chiqarishda xatolik yuz berdi";
-        this.$toast.error(msg);
-      } finally {
-        this.unlocking = false;
       }
     },
   },

@@ -76,3 +76,9 @@ export function assertBranchAccess(
 
   return target;
 }
+
+/** Notes and activities have no branch of their own; they belong to the branch of their lead or customer. */
+export function buildLinkedBranchWhere(ctx: BranchContext) {
+  const branch = buildBranchWhere(ctx);
+  return branch.branchId ? { OR: [{ lead: branch }, { customer: branch }] } : {};
+}

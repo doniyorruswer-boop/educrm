@@ -225,6 +225,53 @@ export class ScheduleService {
     return schedule;
   }
 
+  /** Checks that everything on the schedule is this tenant's and in one branch; returns that branch. */
+  private async resolveBranch(
+    data: {
+      branchId?: string | null;
+      resourceId?: string | null;
+      instructorId?: string | null;
+      groupId?: string | null;
+      studentId?: string | null;
+    },
+    organizationId: string,
+    branchCtx?: BranchContext
+  ) {
+    const own = (id: string) => ({ where: { id, organizationId, deletedAt: null } });
+    const [resource, instructor, group, student] = await Promise.all([
+      data.resourceId ? this.prisma.resource.findFirst(own(data.resourceId)) : undefined,
+      data.instructorId ? this.prisma.user.findFirst(own(data.instructorId)) : undefined,
+      data.groupId ? this.prisma.group.findFirst(own(data.groupId)) : undefined,
+      data.studentId ? this.prisma.student.findFirst(own(data.studentId)) : undefined,
+    ]);
+    const found: Array<[unknown, string]> = [
+      [resource, "Resurs"],
+      [instructor, "O'qituvchi"],
+      [group, "Guruh"],
+      [student, "O'quvchi"],
+    ];
+    for (const [record, label] of found) {
+      if (record === null) {
+        throw new BadRequestException(`${label} topilmadi yoki ushbu tashkilotga tegishli emas`);
+      }
+    }
+
+    let branchId =
+      data.branchId || group?.branchId || resource?.branchId || student?.branchId || undefined;
+    if (branchCtx) branchId = assertBranchAccess(branchCtx, branchId);
+
+    if (resource?.branchId && branchId && resource.branchId !== branchId) {
+      throw new BadRequestException("Tanlangan resurs jadval filialiga tegishli emas");
+    }
+    if (group?.branchId && branchId && group.branchId !== branchId) {
+      throw new BadRequestException("Tanlangan guruh jadval filialiga tegishli emas");
+    }
+    if (student?.branchId && branchId && student.branchId !== branchId) {
+      throw new BadRequestException("Tanlangan o'quvchi jadval filialiga tegishli emas");
+    }
+    return branchId;
+  }
+
   async create(data: CreateScheduleDto, orgId: string, userId?: string, branchCtx?: BranchContext) {
     const startAt = new Date(data.startAt);
     const endAt = new Date(data.endAt);
@@ -233,62 +280,8 @@ export class ScheduleService {
       throw new ConflictException("Tugash vaqti boshlanish vaqtidan keyin bo'lishi kerak");
     }
 
-    let resource = null;
-    let instructor = null;
-    let group = null;
-    let student = null;
-
-    // Cross-tenant checks
-    if (data.resourceId) {
-      resource = await this.prisma.resource.findFirst({
-        where: { id: data.resourceId, organizationId: orgId, deletedAt: null },
-      });
-      if (!resource)
-        throw new BadRequestException("Resurs topilmadi yoki ushbu tashkilotga tegishli emas");
-    }
-
-    if (data.instructorId) {
-      instructor = await this.prisma.user.findFirst({
-        where: { id: data.instructorId, organizationId: orgId, deletedAt: null },
-      });
-      if (!instructor)
-        throw new BadRequestException("O'qituvchi topilmadi yoki ushbu tashkilotga tegishli emas");
-    }
-
-    if (data.groupId) {
-      group = await this.prisma.group.findFirst({
-        where: { id: data.groupId, organizationId: orgId, deletedAt: null },
-      });
-      if (!group)
-        throw new BadRequestException("Guruh topilmadi yoki ushbu tashkilotga tegishli emas");
-    }
-
-    if (data.studentId) {
-      student = await this.prisma.student.findFirst({
-        where: { id: data.studentId, organizationId: orgId, deletedAt: null },
-      });
-      if (!student)
-        throw new BadRequestException("O'quvchi topilmadi yoki ushbu tashkilotga tegishli emas");
-    }
-
-    // Resolve and assert branch access
-    let targetBranchId =
-      data.branchId || group?.branchId || resource?.branchId || student?.branchId || undefined;
-    if (branchCtx) {
-      targetBranchId = assertBranchAccess(branchCtx, targetBranchId);
-      data.branchId = targetBranchId;
-    }
-
-    // Cross-branch relation protection
-    if (resource && resource.branchId && targetBranchId && resource.branchId !== targetBranchId) {
-      throw new BadRequestException("Tanlangan resurs jadval filialiga tegishli emas");
-    }
-    if (group && group.branchId && targetBranchId && group.branchId !== targetBranchId) {
-      throw new BadRequestException("Tanlangan guruh jadval filialiga tegishli emas");
-    }
-    if (student && student.branchId && targetBranchId && student.branchId !== targetBranchId) {
-      throw new BadRequestException("Tanlangan o'quvchi jadval filialiga tegishli emas");
-    }
+    const targetBranchId = await this.resolveBranch(data, orgId, branchCtx);
+    data.branchId = targetBranchId;
 
     // Conflict Check
     if (!data.force) {
@@ -377,8 +370,12 @@ export class ScheduleService {
     if (!existing)
       throw new NotFoundException("Jadval topilmadi yoki ushbu filialga kirish huquqi yo'q");
 
-    if (data.branchId && branchCtx) {
-      assertBranchAccess(branchCtx, data.branchId);
+    const { force, ...changes } = data;
+    const relationKeys = ["branchId", "resourceId", "instructorId", "groupId", "studentId"] as const;
+    if (relationKeys.some((key) => changes[key] && changes[key] !== existing[key])) {
+      const { branchId, resourceId, instructorId, groupId, studentId } = existing;
+      const current = { branchId, resourceId, instructorId, groupId, studentId };
+      await this.resolveBranch({ ...current, ...changes }, orgId, branchCtx);
     }
 
     const startAt = data.startAt ? new Date(data.startAt) : existing.startAt;
@@ -388,7 +385,7 @@ export class ScheduleService {
       throw new ConflictException("Tugash vaqti boshlanish vaqtidan keyin bo'lishi kerak");
     }
 
-    if (!data.force) {
+    if (!force) {
       const conflictCheck = await this.detectConflicts(
         {
           startAt: startAt.toISOString(),
@@ -417,7 +414,7 @@ export class ScheduleService {
     const updated = await this.prisma.schedule.update({
       where: { id },
       data: {
-        ...data,
+        ...changes,
         startAt,
         endAt,
         recurrenceRule: data.recurrenceRule

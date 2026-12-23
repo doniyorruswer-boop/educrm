@@ -29,8 +29,8 @@ export function formatDate(dateStr, options = {}) {
 
   const defaultOptions = {
     year: "numeric",
-    month: "short",
-    day: "numeric",
+    month: "2-digit",
+    day: "2-digit",
     ...options,
   };
   return date.toLocaleDateString("uz-UZ", defaultOptions);
@@ -43,8 +43,8 @@ export function formatDateTime(dateStr) {
 
   return date.toLocaleString("uz-UZ", {
     year: "numeric",
-    month: "short",
-    day: "numeric",
+    month: "2-digit",
+    day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
   });

@@ -6,6 +6,8 @@ import { ModuleGuard } from '../../auth/module.guard';
 import { RequirePermissions } from '../../auth/permissions.decorator';
 import { RequireModule } from '../../auth/module.decorator';
 import { CurrentTenant } from '../../auth/tenant.decorator';
+import { CurrentBranch } from '../../auth/branch.decorator';
+import { BranchContext } from '../../auth/branch-access';
 import { QueryTransactionDto } from '../dto/transaction.dto';
 
 @UseGuards(JwtAuthGuard, ModuleGuard, PermissionsGuard)
@@ -16,7 +18,11 @@ export class TransactionsController {
 
   @Get()
   @RequirePermissions('payments.view')
-  findAll(@CurrentTenant() orgId: string, @Query() query: QueryTransactionDto) {
-    return this.transactionsService.findAll({ ...query, orgId });
+  findAll(
+    @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
+    @Query() query: QueryTransactionDto,
+  ) {
+    return this.transactionsService.findAll({ ...query, orgId }, branchCtx);
   }
 }

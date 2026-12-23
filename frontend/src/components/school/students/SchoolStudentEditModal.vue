@@ -18,15 +18,12 @@ const modalRef = ref(null);
 const editForm = reactive({
   id: "",
   fullName: "",
-  className: "1-A",
+  className: "",
   stage: "O'quvchi",
   phone: "+998",
-  birthDate: "",
   parentName: "",
   parentPhone: "+998",
-  monthlyFee: 4700000,
   debt: 0,
-  gender: "Erkak",
 });
 
 const errors = reactive({});
@@ -37,15 +34,12 @@ watch(
     if (st) {
       editForm.id = st.id;
       editForm.fullName = st.fullName || "";
-      editForm.className = st.className || props.classNamesList[0] || "1-A";
+      editForm.className = st.className || "";
       editForm.stage = st.stage || "O'quvchi";
       editForm.phone = st.phone || "+998";
-      editForm.birthDate = st.birthDate || "";
       editForm.parentName = st.parentName || "";
       editForm.parentPhone = st.parentPhone || "+998";
-      editForm.monthlyFee = st.monthlyFee || 4700000;
       editForm.debt = st.debt || 0;
-      editForm.gender = st.gender || "Erkak";
       Object.keys(errors).forEach((k) => delete errors[k]);
     }
   },
@@ -86,7 +80,6 @@ function validate() {
 function handleSubmit() {
   if (!validate()) return;
   emit("submit", { ...editForm });
-  close();
 }
 
 function close() {
@@ -201,7 +194,9 @@ function close() {
               >Qarzdorlik (so'm)</label
             >
             <input
-              v-model="editForm.debt"
+              :value="editForm.debt"
+              readonly
+              title="Qarz to'lov qabul qilinganda o'zi kamayadi"
               type="number"
               class="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 outline-none focus:border-primary transition"
             />

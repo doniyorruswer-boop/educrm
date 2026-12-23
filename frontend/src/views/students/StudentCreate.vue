@@ -605,16 +605,7 @@ export default {
           initialGroupId: this.form.groupId || undefined,
         };
 
-        const created = await studentsApi.create(payload);
-
-        // Assign to group if chosen
-        if (this.form.groupId && created && created.id) {
-          try {
-            await groupsApi.addStudent(this.form.groupId, created.id);
-          } catch (gErr) {
-            console.error("Guruhga biriktirishda xatolik:", gErr);
-          }
-        }
+        await studentsApi.create(payload);
 
         this.alertType = "success";
         this.alertMessage = `${this.form.firstName} ${this.form.lastName} bazaga muvaffaqiyatli saqlandi!`;

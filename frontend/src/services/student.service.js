@@ -2,6 +2,8 @@
  * Student Business & API Service
  */
 import { studentsApi } from "@/api/services";
+import { isBrowserOnly } from "@/utils/browser-only";
+import { fetchAllPages } from "@/utils/fetch-all-pages";
 
 export const studentService = {
   /**
@@ -9,8 +11,7 @@ export const studentService = {
    */
   async getAll(params = {}) {
     try {
-      const data = await studentsApi.getAll(params);
-      return Array.isArray(data) ? data : [];
+      return await fetchAllPages(studentsApi.getAll, params);
     } catch (err) {
       console.error("[StudentService.getAll] Error fetching students:", err);
       return [];
@@ -68,7 +69,9 @@ export const studentService = {
         const raw = localStorage.getItem(key);
         if (raw) {
           const leads = JSON.parse(raw);
-          const list = leads.filter((l) => l.stage === "ENROLLED" || l.status === "ENROLLED");
+          const list = leads.filter(
+            (l) => isBrowserOnly(l.id) && (l.stage === "ENROLLED" || l.status === "ENROLLED")
+          );
           enrolledLeads.push(...list);
         }
       } catch (e) {
@@ -97,51 +100,32 @@ export const studentService = {
   },
 
   /**
-   * Get locally saved students from wizard
+   * Get wizard students that never reached the server
    */
   getSavedStudents() {
     try {
       const raw = localStorage.getItem("educrm_students_store");
-      return raw ? JSON.parse(raw) : [];
+      return raw ? JSON.parse(raw).filter((s) => isBrowserOnly(s.id)) : [];
     } catch {
       return [];
     }
   },
 
   /**
-   * Combine API students, saved students, and enrolled leads with deduplication
+   * API students plus local records that never reached the server
    */
   async getCombinedStudentsList() {
-    const [apiStudents, saved, enrolled] = await Promise.all([
-      this.getAll(),
-      Promise.resolve(this.getSavedStudents()),
-      Promise.resolve(this.getEnrolledLeads()),
-    ]);
-
-    const normalizePhone = (p) => (p || "").replace(/\D/g, "");
-    const seenKeys = new Set();
+    const students = await this.getAll();
+    const keyOf = (s) => (s.phone || "").replace(/\D/g, "") || s.id;
+    const seenKeys = new Set(students.map(keyOf));
     const result = [];
 
-    // Recent local / enrolled students first
-    [...saved, ...enrolled].forEach((s) => {
-      const phoneDigits = normalizePhone(s.phone);
-      const key = phoneDigits || s.id;
-      if (key && !seenKeys.has(key)) {
-        seenKeys.add(key);
+    [...this.getSavedStudents(), ...this.getEnrolledLeads()].forEach((s) => {
+      if (!seenKeys.has(keyOf(s))) {
+        seenKeys.add(keyOf(s));
         result.push(s);
       }
     });
-
-    // API students
-    apiStudents.forEach((s) => {
-      const phoneDigits = normalizePhone(s.phone);
-      const key = phoneDigits || s.id;
-      if (key && !seenKeys.has(key)) {
-        seenKeys.add(key);
-        result.push(s);
-      }
-    });
-
-    return result;
+    return [...result, ...students];
   },
 };

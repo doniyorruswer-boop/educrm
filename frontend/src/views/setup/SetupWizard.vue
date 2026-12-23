@@ -461,17 +461,6 @@
                 class="w-full px-4 py-2.5 text-sm border border-gray-300 dark:border-gray-600 dark:bg-gray-900 rounded-lg outline-none focus:border-primary"
               />
             </div>
-
-            <label class="flex items-center gap-3 pt-2 cursor-pointer select-none">
-              <input
-                v-model="form.seedDemoData"
-                type="checkbox"
-                class="w-4 h-4 rounded text-primary focus:ring-primary"
-              />
-              <span class="text-xs font-medium text-gray-700 dark:text-gray-300">
-                Boshlang'ich namunaviy guruhlar, sinflar va kurslarni avtomatik qo'shish
-              </span>
-            </label>
           </div>
         </div>
       </div>
@@ -599,7 +588,7 @@ export default {
       form: {
         businessType: "COURSE_CENTER",
         organizationName: `${BRAND_CONFIG.name} Markazi`,
-        phone: "+998901234567",
+        phone: "",
         address: "Toshkent shahri",
         currency: "UZS",
         primaryColor: THEME_COLORS.PRIMARY,
@@ -622,10 +611,9 @@ export default {
         },
         adminFirstName: "Bosh",
         adminLastName: "Administrator",
-        adminPhone: "+998901234567",
-        adminEmail: BRAND_CONFIG.adminEmail,
-        adminPassword: "admin123",
-        seedDemoData: true,
+        adminPhone: "",
+        adminEmail: "",
+        adminPassword: "",
       },
     };
   },
@@ -658,7 +646,7 @@ export default {
     },
     nextStep() {
       if (this.currentStep === 2 && !this.form.organizationName.trim()) {
-        alert("Iltimos, muassasa nomini kiriting!");
+        this.$toast.warning("Iltimos, muassasa nomini kiriting!");
         return;
       }
       if (this.currentStep < this.totalSteps) {
@@ -672,7 +660,7 @@ export default {
     },
     async submitSetup() {
       if (!this.form.adminFirstName || !this.form.adminPhone || !this.form.adminPassword) {
-        alert("Iltimos, administrator ma'lumotlarini to'liq to'ldiring!");
+        this.$toast.warning("Iltimos, administrator ma'lumotlarini to'liq to'ldiring!");
         return;
       }
 
@@ -681,10 +669,14 @@ export default {
       try {
         await tenantStore.completeSetup(this.form);
         setPrimaryColor(this.form.primaryColor);
-        alert(`${BRAND_CONFIG.name} muvaffaqiyatli sozlandi!`);
+        this.$toast.success(`${BRAND_CONFIG.name} muvaffaqiyatli sozlandi!`);
         this.$router.push("/");
       } catch (err) {
-        alert(err.message || "O'rnatishda xatolik yuz berdi");
+        this.$toast.error(
+          err.response?.status === 409
+            ? "Bunday nomli muassasa yoki shu telefonli foydalanuvchi allaqachon mavjud."
+            : "Muassasani sozlab bo'lmadi. Ma'lumotlarni tekshirib, qayta urinib ko'ring."
+        );
       } finally {
         this.submitting = false;
       }

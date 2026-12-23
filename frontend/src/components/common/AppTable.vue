@@ -96,7 +96,7 @@
 
     <!-- 3. Asosiy Jadval -->
     <div class="overflow-x-auto">
-      <table class="w-full text-left border-collapse font-lexend">
+      <table class="w-full text-left border-collapse font-lexend dark:text-gray-200">
         <thead>
           <tr
             class="bg-gray-50/80 dark:bg-gray-900/50 border-b border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 text-xs uppercase font-bold tracking-wider select-none"

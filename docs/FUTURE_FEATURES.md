@@ -16,7 +16,7 @@
   - Har bir ta'lim muassasasining o'ziga xos talablari mavjud (masalan, ayrim maktablar o'quvchining qon guruhi, forma o'lchami yoki tibbiy ma'lumotnomasini saqlashi kerak, o'quv markazlari esa faqat qiziqqan yo'nalishini so'raydi).
   - Backendda `CustomFieldDefinition` va `CustomFieldValue` PostgreSQL jadvallari allaqachon yaratilgan.
 - **Qachon va qanday ishlatiladi (When and how it should be used):**
-  - **1-Bosqich (Sozlamalar):** Administrator `/settings/custom-fields` sahifasida `FieldDefinitionManager.vue` orqali yangi maydonlarni (Text, Number, Date, Select, Boolean) yaratadi.
+  - **1-Bosqich (Sozlamalar):** Administrator `/settings/custom-fields` sahifasida `FieldDefinitionManager.vue` orqali yangi maydonlarni (Text, Number, Date, Select, Boolean) yaratadi. **(Bajarildi, 2026-12-23)**
   - **2-Bosqich (Formalar va Profillar):** O'quvchi qo'shish yoki xodim anketasida `DynamicFieldsSection.vue` va `DynamicField.vue` orqali ushbu maxsus maydonlar avtomatik reaktiv shaklda paydo bo'ladi.
 
 ---

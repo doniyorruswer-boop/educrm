@@ -544,6 +544,7 @@ export default {
         }
       } catch (error) {
         console.error("Vazifa holatini o'zgartirishda xatolik:", error);
+        this.$toast.error("Vazifa holati saqlanmadi. Qayta urinib ko'ring");
         task.completed = prevCompleted;
         task.status = prevCompleted ? "COMPLETED" : "PENDING";
       }
@@ -554,6 +555,7 @@ export default {
         this.tasks = this.tasks.filter((t) => t.id !== id);
       } catch (error) {
         console.error("Vazifani o'chirishda xatolik:", error);
+        this.$toast.error("Vazifa o'chirilmadi. Qayta urinib ko'ring");
       }
     },
     viewEvent(ev) {
@@ -605,6 +607,7 @@ export default {
         }
       } catch (error) {
         console.error("Vazifani saqlashda xatolik:", error);
+        this.$toast.error("Vazifa saqlanmadi. Qayta urinib ko'ring");
       }
     },
   },

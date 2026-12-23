@@ -34,7 +34,7 @@ export class CreateExamDto {
   @IsNumber()
   @Min(0)
   @IsOptional()
-  maxScore?: number = 100;
+  maxScore?: number;
 }
 
 export class UpdateExamDto extends PartialType(CreateExamDto) {}

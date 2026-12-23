@@ -1,7 +1,8 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
-import { AuditAction, InvoiceStatus } from '@prisma/client';
+import { AuditAction, Invoice, InvoiceStatus, Prisma } from '@prisma/client';
+import { statusByPaidAmount, Tx } from '../ledger';
 import { CreateInvoiceDto, UpdateInvoiceDto, QueryInvoiceDto } from '../dto/invoice.dto';
 import { BranchContext, buildBranchWhere, assertBranchAccess } from '../../auth/branch-access';
 
@@ -12,16 +13,16 @@ export class InvoicesService {
     private auditService: AuditService,
   ) {}
 
-  private async generateInvoiceNumber(orgId: string) {
+  private async generateInvoiceNumber(tx: Tx, orgId: string) {
     const today = new Date();
-    const prefix = `INV-${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}`;
-    const count = await this.prisma.invoice.count({
-      where: {
-        organizationId: orgId,
-        invoiceNumber: { startsWith: prefix },
-      },
-    });
-    return `${prefix}-${String(count + 1).padStart(4, '0')}`;
+    const prefix = `INV-${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}-`;
+    // Invoices created at the same moment wait here, otherwise they would get one number.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`invoice:${orgId}`}))`;
+    const where = { organizationId: orgId, invoiceNumber: { startsWith: prefix } };
+    const count = await tx.invoice.count({ where });
+    const last = await tx.invoice.findFirst({ where, orderBy: { invoiceNumber: 'desc' } });
+    const lastNumber = Number(last?.invoiceNumber.slice(prefix.length)) || 0;
+    return `${prefix}${String(Math.max(count, lastNumber) + 1).padStart(4, '0')}`;
   }
 
   async findAll(params: QueryInvoiceDto & { orgId: string }, branchCtx?: BranchContext) {
@@ -82,8 +83,6 @@ export class InvoicesService {
   }
 
   async create(data: CreateInvoiceDto, orgId: string, userId?: string, branchCtx?: BranchContext) {
-    const invoiceNumber = data.invoiceNumber || (await this.generateInvoiceNumber(orgId));
-
     if (!data.items || data.items.length === 0) {
       throw new BadRequestException('Hisob-faktura kamida 1 ta mahsulot yoki xizmat bandini o\'z ichiga olishi kerak');
     }
@@ -126,7 +125,7 @@ export class InvoicesService {
     let subtotal = 0;
     let taxAmount = 0;
 
-    const itemsData = [];
+    const itemsData: Prisma.InvoiceItemUncheckedCreateWithoutInvoiceInput[] = [];
     for (const item of data.items) {
       if (item.productServiceId) {
         const ps = await this.prisma.productService.findFirst({
@@ -156,14 +155,17 @@ export class InvoicesService {
 
     const discountAmount = Number(data.discountAmount) || 0;
     const totalAmount = subtotal + taxAmount - discountAmount;
+    if (totalAmount < 0) {
+      throw new BadRequestException("Chegirma hisob-faktura summasidan katta bo'lishi mumkin emas");
+    }
 
-    const invoice = await this.prisma.invoice.create({
+    const invoice = await this.prisma.$transaction(async (tx) => tx.invoice.create({
       data: {
         organizationId: orgId,
         branchId: data.branchId || null,
         customerId: data.customerId || null,
         studentId: data.studentId || null,
-        invoiceNumber,
+        invoiceNumber: data.invoiceNumber || (await this.generateInvoiceNumber(tx, orgId)),
         issueDate: data.issueDate ? new Date(data.issueDate) : new Date(),
         dueDate: data.dueDate ? new Date(data.dueDate) : null,
         subtotal,
@@ -182,7 +184,7 @@ export class InvoicesService {
         customer: true,
         student: true,
       },
-    });
+    }));
 
     await this.auditService.log({
       organizationId: orgId,
@@ -201,6 +203,8 @@ export class InvoicesService {
     const branchWhere = branchCtx ? buildBranchWhere(branchCtx) : {};
     const existing = await this.prisma.invoice.findFirst({ where: { id, organizationId: orgId, deletedAt: null, ...branchWhere } });
     if (!existing) throw new NotFoundException('Hisob-faktura topilmadi yoki ushbu filialga kirish huquqi yo\'q');
+
+    if (data.status) this.assertManualStatus(data.status, existing);
 
     const updated = await this.prisma.invoice.update({
       where: { id },
@@ -231,6 +235,8 @@ export class InvoicesService {
     const existing = await this.prisma.invoice.findFirst({ where: { id, organizationId: orgId, deletedAt: null, ...branchWhere } });
     if (!existing) throw new NotFoundException('Hisob-faktura topilmadi yoki ushbu filialga kirish huquqi yo\'q');
 
+    this.assertManualStatus(InvoiceStatus.CANCELLED, existing);
+
     const deleted = await this.prisma.invoice.update({
       where: { id },
       data: { deletedAt: new Date(), status: InvoiceStatus.CANCELLED },
@@ -257,7 +263,7 @@ export class InvoicesService {
 
     const restored = await this.prisma.invoice.update({
       where: { id },
-      data: { deletedAt: null, status: InvoiceStatus.ISSUED },
+      data: { deletedAt: null, status: statusByPaidAmount(existing) },
     });
 
     await this.auditService.log({
@@ -272,5 +278,16 @@ export class InvoicesService {
     });
 
     return restored;
+  }
+
+  /** "Paid" is a fact made by payments, so nobody sets or undoes it by hand. */
+  private assertManualStatus(status: InvoiceStatus, invoice: Invoice) {
+    const byPayments: InvoiceStatus[] = [InvoiceStatus.PAID, InvoiceStatus.PARTIALLY_PAID];
+    if (byPayments.includes(status) && status !== statusByPaidAmount(invoice)) {
+      throw new BadRequestException("To'langan holati faqat to'lov qabul qilinganda o'zgaradi");
+    }
+    if (status === InvoiceStatus.CANCELLED && invoice.paidAmount.gt(0)) {
+      throw new BadRequestException("Avval hisob-faktura bo'yicha to'lovni bekor qiling yoki qaytaring");
+    }
   }
 }

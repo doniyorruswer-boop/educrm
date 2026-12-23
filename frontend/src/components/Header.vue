@@ -29,11 +29,11 @@
       </div>
 
       <!-- Right side controls -->
-      <div class="flex items-center gap-1 sm:gap-2 shrink-0">
+      <div class="flex items-center gap-1 sm:gap-2 min-w-0">
         <!-- Branch / Tenant Selector Dropdown (Real Database Multi-Tenancy) -->
-        <div v-click-outside="closeBranchMenu" class="relative">
+        <div v-click-outside="closeBranchMenu" class="sm:relative min-w-0">
           <button
-            class="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700/70 transition cursor-pointer text-xs sm:text-sm font-semibold text-gray-800 dark:text-gray-100 border border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-gray-800/60 shadow-xs"
+            class="max-w-full flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700/70 transition cursor-pointer text-xs sm:text-sm font-semibold text-gray-800 dark:text-gray-100 border border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-gray-800/60 shadow-xs"
             title="Muassasa / Filialni almashtirish"
             @click="branchMenu = !branchMenu"
           >
@@ -53,7 +53,7 @@
           <Transition name="fade">
             <div
               v-show="branchMenu"
-              class="absolute right-0 mt-2 z-50 w-80 sm:w-88 border dark:border-gray-700 bg-white dark:bg-gray-800 rounded-xl shadow-2xl divide-y dark:divide-gray-700 overflow-hidden"
+              class="absolute left-3 sm:left-auto sm:right-0 mt-2 z-50 w-80 sm:w-88 border dark:border-gray-700 bg-white dark:bg-gray-800 rounded-xl shadow-2xl divide-y dark:divide-gray-700 overflow-hidden"
             >
               <!-- Header -->
               <div
@@ -113,7 +113,7 @@
               </div>
 
               <!-- Quick Setup / Add Branch link -->
-              <div class="p-3 bg-gray-50/60 dark:bg-gray-800/80">
+              <div v-if="authStore.isSuperAdmin" class="p-3 bg-gray-50/60 dark:bg-gray-800/80">
                 <RouterLink
                   to="/setup"
                   class="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary font-bold text-xs sm:text-sm transition shadow-2xs"
@@ -173,6 +173,7 @@
             @click="notifToggle"
           >
             <span
+              v-if="unreadCount > 0"
               class="bg-red-500 rounded-full w-2 h-2 absolute top-1.5 right-1.5 ring-2 ring-white dark:ring-gray-800"
             ></span>
             <Icon icon="solar:bell-linear" class="text-xl" />
@@ -382,56 +383,8 @@ export default {
       notification: false,
       fullscreenMode: false,
       branchMenu: false,
-      notifList: [
-        {
-          name: "Yangi lid qo'shildi",
-          icon: "solar:bell-linear",
-          message: "Tizimga yangi lid qo'shildi.",
-          hours: "16/06/2026 05:00",
-        },
-        {
-          name: "To'lov qabul qilindi",
-          icon: "solar:wallet-money-bold",
-          message: "Yangi to'lov muvaffaqiyatli qabul qilindi.",
-          hours: "16/06/2026 05:00",
-        },
-        {
-          name: "Yangi taklif keldi",
-          icon: "solar:letter-bold",
-          message: "Ota-onadan yangi taklif keldi.",
-          hours: "16/06/2026 05:00",
-        },
-        {
-          name: "Sinov darsi eslatmasi",
-          icon: "solar:calendar-mark-bold",
-          message: "Yangi sinov darsi rejalashtirildi.",
-          hours: "16/06/2026 05:00",
-        },
-        {
-          name: "Yangilik e'lon qilindi",
-          icon: "solar:chat-round-dots-bold",
-          message: "Yangi maktab yangiligi joylandi.",
-          hours: "16/06/2026 05:00",
-        },
-        {
-          name: "Umumiy xabar",
-          icon: "solar:document-text-bold",
-          message: "Oylik hisobot tayyor bo'ldi.",
-          hours: "16/06/2026 05:00",
-        },
-        {
-          name: "Yangi lid qo'shildi",
-          icon: "solar:bell-linear",
-          message: "Tizimga yangi lid qo'shildi.",
-          hours: "16/06/2026 05:00",
-        },
-        {
-          name: "To'lov qabul qilindi",
-          icon: "solar:wallet-money-bold",
-          message: "Yangi to'lov muvaffaqiyatli qabul qilindi.",
-          hours: "16/06/2026 05:00",
-        },
-      ],
+      notifList: [],
+      unreadCount: 0,
     };
   },
   watch: {
@@ -481,8 +434,8 @@ export default {
       try {
         await this.tenantStore.switchOrganization(org.id);
         window.location.reload();
-      } catch (err) {
-        alert("Muassasani almashtirishda xatolik: " + err.message);
+      } catch {
+        this.$toast.error("Muassasani almashtirib bo'lmadi. Birozdan keyin qayta urinib ko'ring.");
       }
     },
     getBusinessTypeLabel(type) {
@@ -510,42 +463,38 @@ export default {
     },
     async loadNotifications() {
       try {
-        const res = await notificationsApi.getAll({ limit: 10 });
-        if (res && (res.data || Array.isArray(res))) {
-          const list = res.data || res;
-          if (list.length > 0) {
-            this.notifList = list.map((n) => ({
-              id: n.id,
-              name: n.title || "Xabarnoma",
-              message: n.body,
-              icon:
-                n.channel === "SMS"
-                  ? "solar:chat-round-dots-bold"
-                  : n.channel === "EMAIL"
-                    ? "solar:letter-bold"
-                    : "solar:bell-bold",
-              bgClass:
-                n.channel === "SMS"
-                  ? "bg-amber-50 dark:bg-amber-900/30 text-amber-600"
-                  : "bg-blue-50 dark:bg-blue-900/30 text-primary",
-              hours: new Date(n.createdAt).toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-              }),
-              isRead: n.isRead,
-            }));
-          }
-        }
+        const { items, unreadCount } = await notificationsApi.getAll();
+        this.unreadCount = unreadCount;
+        this.notifList = items.slice(0, 10).map((n) => ({
+          id: n.id,
+          name: n.title || "Xabarnoma",
+          message: n.body,
+          icon:
+            n.channel === "SMS"
+              ? "solar:chat-round-dots-bold"
+              : n.channel === "EMAIL"
+                ? "solar:letter-bold"
+                : "solar:bell-bold",
+          bgClass:
+            n.channel === "SMS"
+              ? "bg-amber-50 dark:bg-amber-900/30 text-amber-600"
+              : "bg-blue-50 dark:bg-blue-900/30 text-primary",
+          hours: new Date(n.createdAt).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+          isRead: Boolean(n.readAt),
+        }));
       } catch (err) {
-        // keep existing fallback items
+        console.error("[Header] Bildirishnomalarni yuklab bo'lmadi:", err);
       }
     },
     async markAllRead() {
       try {
         await notificationsApi.markAllAsRead();
         await this.loadNotifications();
-      } catch (err) {
-        this.notifList = [];
+      } catch {
+        this.$toast.error("Bildirishnomalar o'qilgan deb belgilanmadi. Qayta urinib ko'ring");
       }
     },
     fullscreenToggle() {

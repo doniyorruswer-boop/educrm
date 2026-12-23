@@ -1,4 +1,10 @@
-import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from "@nestjs/common";
+import {
+  BadRequestException,
+  Injectable,
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+} from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { PERMISSIONS_KEY } from "./permissions.decorator";
 import { PrismaService } from "../prisma/prisma.service";
@@ -31,6 +37,7 @@ export class PermissionsGuard implements CanActivate {
 
     // Super Admin & Admin have all permissions with ORGANIZATION scope
     if (user.role === Role.SUPER_ADMIN || user.role === Role.ADMIN) {
+      await this.assertOwnBranch(request);
       request.permissionScope = PermissionScope.ORGANIZATION;
       request.isOrgAdmin = true;
       request.userBranches = [];
@@ -111,5 +118,28 @@ export class PermissionsGuard implements CanActivate {
     request.permissionScope = dominantScope;
     request.isOrgAdmin = user.role === Role.SUPER_ADMIN || user.role === Role.ADMIN;
     return true;
+  }
+
+  // Admins are not limited to their own branches, so a branch of another tenant is stopped here.
+  private async assertOwnBranch(request: {
+    user: { organizationId?: string };
+    body?: { branchId?: unknown };
+    query?: { branchId?: unknown };
+    headers: Record<string, unknown>;
+  }) {
+    const ids = [
+      request.body?.branchId,
+      request.query?.branchId,
+      request.headers["x-branch-id"],
+    ].filter((id): id is string => typeof id === "string" && id !== "");
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return;
+
+    const own = await this.prisma.branch.count({
+      where: { id: { in: unique }, organizationId: request.user.organizationId },
+    });
+    if (own !== unique.length) {
+      throw new BadRequestException("Filial topilmadi yoki ushbu tashkilotga tegishli emas");
+    }
   }
 }

@@ -1,4 +1,5 @@
 import { Module, Global } from '@nestjs/common';
+import { PaymentsModule } from '../payments/payments.module';
 import { CashboxService } from './services/cashbox.service';
 import { CashboxController } from './controllers/cashbox.controller';
 import { CatalogService } from './services/catalog.service';
@@ -14,6 +15,7 @@ import { FinanceController } from './controllers/finance.controller';
 
 @Global()
 @Module({
+  imports: [PaymentsModule],
   controllers: [
     CashboxController,
     CatalogController,

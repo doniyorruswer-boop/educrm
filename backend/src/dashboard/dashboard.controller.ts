@@ -48,7 +48,8 @@ export class DashboardController {
     @CurrentTenant() orgId: string,
     @CurrentBranch() branchCtx: BranchContext,
     @Query('year') year?: string,
+    @Query('month') month?: string,
   ) {
-    return this.dashboardService.getPaymentStats(orgId, branchCtx, year);
+    return this.dashboardService.getPaymentStats(orgId, branchCtx, year, month);
   }
 }

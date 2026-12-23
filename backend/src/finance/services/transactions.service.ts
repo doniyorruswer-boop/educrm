@@ -1,20 +1,17 @@
 import { Injectable } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
+import { BranchContext, buildBranchWhere } from "../../auth/branch-access";
+import { dateRange } from "../../common/date-range";
 import { QueryTransactionDto } from "../dto/transaction.dto";
 
 @Injectable()
 export class TransactionsService {
   constructor(private prisma: PrismaService) {}
 
-  async findAll(params: QueryTransactionDto & { orgId: string }) {
-    const branchWhere = params?.branchId ? { branchId: params.branchId } : {};
+  async findAll(params: QueryTransactionDto & { orgId: string }, branchCtx: BranchContext) {
+    const branchWhere = buildBranchWhere(branchCtx, params.branchId);
     const cashboxWhere = params?.cashboxId ? { cashboxId: params.cashboxId } : {};
     const typeWhere = params?.type ? { type: params.type } : {};
-
-    const dateWhere: { date?: { gte?: Date; lte?: Date } } = {};
-    if (params?.startDate) dateWhere.date = { gte: new Date(params.startDate) };
-    if (params?.endDate)
-      dateWhere.date = { ...(dateWhere.date || {}), lte: new Date(params.endDate) };
 
     return this.prisma.transaction.findMany({
       where: {
@@ -22,7 +19,7 @@ export class TransactionsService {
         ...branchWhere,
         ...cashboxWhere,
         ...typeWhere,
-        ...dateWhere,
+        date: dateRange(params.startDate, params.endDate),
       },
       include: {
         cashbox: { select: { id: true, name: true, currency: true } },

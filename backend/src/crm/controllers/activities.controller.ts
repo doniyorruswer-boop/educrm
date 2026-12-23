@@ -7,6 +7,8 @@ import { ModuleGuard } from "../../auth/module.guard";
 import { RequirePermissions } from "../../auth/permissions.decorator";
 import { RequireModule } from "../../auth/module.decorator";
 import { CurrentTenant } from "../../auth/tenant.decorator";
+import { CurrentBranch } from "../../auth/branch.decorator";
+import { BranchContext } from "../../auth/branch-access";
 import { CreateActivityDto, QueryActivityDto } from "../dto/activity.dto";
 
 @UseGuards(JwtAuthGuard, ModuleGuard, PermissionsGuard)
@@ -17,8 +19,12 @@ export class ActivitiesController {
 
   @Get()
   @RequirePermissions("crm.view")
-  findAll(@CurrentTenant() orgId: string, @Query() query: QueryActivityDto) {
-    return this.activitiesService.findAll({ ...query, orgId });
+  findAll(
+    @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
+    @Query() query: QueryActivityDto
+  ) {
+    return this.activitiesService.findAll({ ...query, orgId }, branchCtx);
   }
 
   @Post()
@@ -26,8 +32,9 @@ export class ActivitiesController {
   create(
     @Body() body: CreateActivityDto,
     @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
     @Request() req: AuthenticatedRequest
   ) {
-    return this.activitiesService.create(body, orgId, req.user?.id);
+    return this.activitiesService.create(body, orgId, branchCtx, req.user?.id);
   }
 }

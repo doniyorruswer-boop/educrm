@@ -96,15 +96,20 @@ export class ExamsController {
   recordGrades(
     @Body() body: RecordGradesDto,
     @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext,
     @Request() req: AuthenticatedRequest
   ) {
-    return this.examsService.recordGrades(body, orgId, req.user?.id);
+    return this.examsService.recordGrades(body, orgId, req.user?.id, branchCtx);
   }
 
   @Get("students/:studentId/grades")
   @RequirePermissions("students.view")
   @ApiOperation({ summary: "O'quvchining barcha baholari tarixini olish" })
-  getStudentGrades(@Param("studentId") studentId: string, @CurrentTenant() orgId: string) {
-    return this.examsService.getStudentGrades(studentId, orgId);
+  getStudentGrades(
+    @Param("studentId") studentId: string,
+    @CurrentTenant() orgId: string,
+    @CurrentBranch() branchCtx: BranchContext
+  ) {
+    return this.examsService.getStudentGrades(studentId, orgId, branchCtx);
   }
 }

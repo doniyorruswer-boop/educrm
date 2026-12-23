@@ -8,6 +8,7 @@ module.exports = {
   collectCoverageFrom: ['src/**/*.(t|j)s'],
   coverageDirectory: './coverage',
   testEnvironment: 'node',
+  setupFiles: ['dotenv/config'],
   testTimeout: 30000,
   maxWorkers: 1,
   moduleNameMapper: {

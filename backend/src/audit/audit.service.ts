@@ -16,29 +16,16 @@ export interface CreateAuditLogParams {
   userAgent?: string | null;
 }
 
+// Substring match, so hashedRefreshToken or eskizToken is caught as well.
+const SENSITIVE_KEY = /password|token|secret|api_?key|privatekey|cardnumber|^cvv$/i;
+
 function sanitizeAuditPayload(data: unknown): Prisma.InputJsonValue {
   if (!data || typeof data !== "object") return data as Prisma.InputJsonValue;
   if (Array.isArray(data)) return data.map(sanitizeAuditPayload) as Prisma.InputJsonValue;
 
-  const sensitiveKeys = new Set([
-    "password",
-    "passwordhash",
-    "password_hash",
-    "token",
-    "accesstoken",
-    "refreshtoken",
-    "secret",
-    "jwtsecret",
-    "apikey",
-    "clientsecret",
-    "privatekey",
-    "cardnumber",
-    "cvv",
-  ]);
-
   const sanitized: Record<string, Prisma.InputJsonValue> = {};
   for (const [key, value] of Object.entries(data)) {
-    if (sensitiveKeys.has(key.toLowerCase())) {
+    if (SENSITIVE_KEY.test(key)) {
       sanitized[key] = "[REDACTED]";
     } else if (typeof value === "object" && value !== null) {
       sanitized[key] = sanitizeAuditPayload(value);

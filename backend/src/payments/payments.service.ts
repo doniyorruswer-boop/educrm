@@ -2,22 +2,34 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
-  ForbiddenException,
   Logger,
   Optional,
 } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { WorkflowService } from "../workflow/workflow.service";
+import { CashboxService } from "../finance/services/cashbox.service";
+import { AllocatePaymentDto } from "../finance/dto/payment-allocation.dto";
+import {
+  allocate,
+  giveBack,
+  lockPaidPayment,
+  lockPayableInvoice,
+  recordPayment,
+  sumNetPayments,
+  Tx,
+} from "../finance/ledger";
+import { dateRange } from "../common/date-range";
 import {
   PaymentMethod,
+  PaymentCategory,
   PaymentStatus,
+  Payment,
   AuditAction,
-  TransactionType,
-  InvoiceStatus,
   Prisma,
 } from "@prisma/client";
 import { BranchContext, buildBranchWhere, assertBranchAccess } from "../auth/branch-access";
+import { CreatePaymentDto, RefundPaymentDto, UpdatePaymentDto } from "./dto/payment.dto";
 
 @Injectable()
 export class PaymentsService {
@@ -26,41 +38,19 @@ export class PaymentsService {
   constructor(
     private prisma: PrismaService,
     private auditService: AuditService,
+    private cashboxService: CashboxService,
     @Optional() private workflowService?: WorkflowService
   ) {}
-
-  private async ensureDefaultCashbox(orgId: string, branchId?: string) {
-    let cashbox = await this.prisma.cashbox.findFirst({
-      where: {
-        organizationId: orgId,
-        ...(branchId ? { branchId } : {}),
-        deletedAt: null,
-      },
-    });
-
-    if (!cashbox) {
-      cashbox = await this.prisma.cashbox.create({
-        data: {
-          organizationId: orgId,
-          branchId: branchId || null,
-          name: "Asosiy Kassa",
-          code: "MAIN_CASHBOX",
-          currency: "UZS",
-          balance: 0,
-          isDefault: true,
-          isActive: true,
-        },
-      });
-    }
-
-    return cashbox;
-  }
 
   async findAll(
     query: {
       studentId?: string;
       customerId?: string;
       method?: PaymentMethod;
+      category?: PaymentCategory;
+      cashboxId?: string;
+      dateFrom?: string;
+      dateTo?: string;
       orgId: string;
       branchId?: string;
       page?: number;
@@ -83,6 +73,9 @@ export class PaymentsService {
       studentId: query.studentId,
       customerId: query.customerId,
       method: query.method,
+      category: query.category,
+      cashboxId: query.cashboxId,
+      paymentDate: dateRange(query.dateFrom, query.dateTo),
       ...branchFilter,
     };
 
@@ -94,7 +87,17 @@ export class PaymentsService {
         include: {
           organization: { select: { id: true, name: true, slug: true, businessType: true } },
           student: {
-            select: { id: true, firstName: true, lastName: true, phone: true },
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              phone: true,
+              enrollments: {
+                where: { isActive: true },
+                take: 1,
+                select: { group: { select: { name: true } } },
+              },
+            },
           },
           customer: {
             select: { id: true, firstName: true, lastName: true, phone: true },
@@ -146,228 +149,120 @@ export class PaymentsService {
   }
 
   async create(
-    data: {
-      studentId?: string;
-      customerId?: string;
-      invoiceId?: string;
-      cashboxId?: string;
-      contractId?: string;
-      amount: number;
-      method?: PaymentMethod;
-      notes?: string;
-      receivedById?: string;
-      branchId?: string;
-    },
+    data: CreatePaymentDto & { receivedById?: string },
     orgId: string,
     userId?: string,
     branchCtx?: BranchContext
   ) {
-    let student = null;
-    let customer = null;
+    const branchId = await this.resolveBranch(data, orgId, branchCtx);
+    const [cashboxId] = await Promise.all([
+      this.resolveCashbox(data.cashboxId, orgId, branchId),
+      this.assertContract(data, orgId),
+    ]);
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, "");
 
-    // Cross-tenant verification: Student must belong to orgId
-    if (data.studentId) {
-      student = await this.prisma.student.findFirst({
-        where: { id: data.studentId, organizationId: orgId, deletedAt: null },
-      });
-      if (!student)
-        throw new BadRequestException("Talaba topilmadi yoki ushbu tashkilotga tegishli emas");
-    }
-
-    // Cross-tenant verification: Customer must belong to orgId
-    if (data.customerId) {
-      customer = await this.prisma.customer.findFirst({
-        where: { id: data.customerId, organizationId: orgId, deletedAt: null },
-      });
-      if (!customer)
-        throw new BadRequestException("Mijoz topilmadi yoki ushbu tashkilotga tegishli emas");
-    }
-
-    // Resolve target branch and assert access
-    let targetBranchId = data.branchId || student?.branchId || customer?.branchId || undefined;
-    if (branchCtx) {
-      targetBranchId = assertBranchAccess(branchCtx, targetBranchId);
-      data.branchId = targetBranchId;
-    }
-
-    // Cross-branch verification: Student's branch must match payment's branch
-    if (student && student.branchId && targetBranchId && student.branchId !== targetBranchId) {
-      throw new BadRequestException("To'lov filiali o'quvchining filiali bilan mos kelmadi");
-    }
-
-    // Cross-tenant verification: Contract must belong to orgId
-    if (data.contractId) {
-      const contract = await this.prisma.contract.findFirst({
-        where: { id: data.contractId, organizationId: orgId },
-      });
-      if (!contract)
-        throw new BadRequestException("Shartnoma topilmadi yoki ushbu tashkilotga tegishli emas");
-      if (data.studentId && contract.studentId !== data.studentId) {
-        throw new BadRequestException("Tanlangan shartnoma ushbu o'quvchiga tegishli emas");
-      }
-    }
-
-    // Cross-tenant verification: Invoice must belong to orgId and branch
-    if (data.invoiceId) {
-      const inv = await this.prisma.invoice.findFirst({
-        where: { id: data.invoiceId, organizationId: orgId, deletedAt: null },
-      });
-      if (!inv)
-        throw new BadRequestException("Invoys topilmadi yoki ushbu tashkilotga tegishli emas");
-      if (targetBranchId && inv.branchId && targetBranchId !== inv.branchId) {
-        throw new BadRequestException("Tanlangan hisob-faktura to'lov filialiga tegishli emas");
-      }
-    }
-
-    // Cross-tenant verification: Cashbox must belong to orgId and branch
-    let cashboxId = data.cashboxId;
-    if (cashboxId) {
-      const cb = await this.prisma.cashbox.findFirst({
-        where: { id: cashboxId, organizationId: orgId, deletedAt: null },
-      });
-      if (!cb)
-        throw new BadRequestException("Kassa topilmadi yoki ushbu tashkilotga tegishli emas");
-      if (targetBranchId && cb.branchId && targetBranchId !== cb.branchId) {
-        throw new BadRequestException("Tanlangan kassa to'lov filialiga tegishli emas");
-      }
-    } else {
-      const defaultCashbox = await this.ensureDefaultCashbox(orgId, data.branchId);
-      cashboxId = defaultCashbox.id;
-    }
-
-    const receiptNumber = `RCP-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(100000 + Math.random() * 900000)}`;
-
-    const payment = await this.prisma.$transaction(async (tx) => {
-      const p = await tx.payment.create({
-        data: {
+    const payment = await this.prisma.$transaction((tx) =>
+      recordPayment(
+        tx,
+        {
           organizationId: orgId,
-          branchId: data.branchId || null,
+          branchId: branchId || null,
           studentId: data.studentId || null,
           customerId: data.customerId || null,
           contractId: data.contractId || null,
           cashboxId,
-          receiptNumber,
+          receiptNumber: `RCP-${today}-${Math.floor(100000 + Math.random() * 900000)}`,
           amount: Number(data.amount),
-          method: data.method || PaymentMethod.CASH,
+          method: data.method,
+          category: data.category,
+          paymentDate: data.paymentDate ? new Date(data.paymentDate) : undefined,
           notes: data.notes,
           receivedById: data.receivedById || null,
-          status: PaymentStatus.PAID,
         },
-        include: {
-          student: true,
-          customer: true,
-          contract: true,
-          cashbox: true,
-          receivedBy: { select: { id: true, firstName: true, lastName: true } },
-        },
-      });
-
-      // Update Student Balance atomically
-      if (data.studentId && student) {
-        await tx.student.update({
-          where: { id: data.studentId },
-          data: {
-            balance: {
-              increment: Number(data.amount),
-            },
-          },
-        });
-      }
-
-      // If invoiceId passed, allocate payment to invoice atomically with concurrency safety
-      if (data.invoiceId) {
-        const invoice = await tx.invoice.findFirst({
-          where: { id: data.invoiceId, organizationId: orgId },
-        });
-        if (invoice) {
-          const invTotal = Number(invoice.totalAmount);
-          const invPaid = Number(invoice.paidAmount);
-          const invRemaining = Math.max(0, invTotal - invPaid);
-          const allocationAmount = Math.min(
-            Number(data.amount),
-            invRemaining > 0 ? invRemaining : Number(data.amount)
-          );
-
-          await tx.paymentAllocation.create({
-            data: {
-              paymentId: p.id,
-              invoiceId: data.invoiceId,
-              amount: allocationAmount,
-            },
-          });
-
-          const isFullyPaid = invPaid + allocationAmount >= invTotal;
-          await tx.invoice.update({
-            where: { id: data.invoiceId },
-            data: {
-              paidAmount: { increment: allocationAmount },
-              status: isFullyPaid ? InvoiceStatus.PAID : InvoiceStatus.PARTIALLY_PAID,
-            },
-          });
-        }
-      }
-
-      // Update Cashbox Balance & Create Transaction atomically
-      if (cashboxId) {
-        const updatedCashbox = await tx.cashbox.update({
-          where: { id: cashboxId },
-          data: { balance: { increment: Number(data.amount) } },
-        });
-
-        await tx.transaction.create({
-          data: {
-            organizationId: orgId,
-            branchId: data.branchId,
-            cashboxId,
-            paymentId: p.id,
-            type: TransactionType.INCOME,
-            amount: Number(data.amount),
-            balanceAfter: updatedCashbox.balance,
-            description: `Kirim to'lovi (${receiptNumber}): ${data.notes || (student ? student.firstName + " " + student.lastName : "Mijoz to'lovi")}`,
-          },
-        });
-      }
-
-      return p;
-    });
+        data.invoiceId
+      )
+    );
 
     await this.auditService.log({
       organizationId: orgId,
-      branchId: data.branchId || undefined,
+      branchId,
       userId,
       action: AuditAction.PAYMENT,
       entityType: "Payment",
       entityId: payment.id,
       after: payment,
     });
-
-    if (this.workflowService) {
-      try {
-        await this.workflowService.processEvent(
-          "payment.created",
-          {
-            id: payment.id,
-            amount: payment.amount,
-            studentId: payment.studentId,
-            customerId: payment.customerId,
-            receiptNumber: payment.receiptNumber,
-            method: payment.method,
-            branchId: payment.branchId,
-          },
-          orgId
-        );
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.logger.warn(`Workflow execution failed for payment.created: ${msg}`);
-      }
-    }
+    await this.announce(payment, orgId);
 
     return payment;
   }
 
+  /** The payer must belong to this tenant, and a student's payment stays in the student's branch. */
+  private async resolveBranch(data: CreatePaymentDto, orgId: string, branchCtx?: BranchContext) {
+    const own = (id: string) => ({ where: { id, organizationId: orgId, deletedAt: null } });
+    const student = data.studentId
+      ? await this.prisma.student.findFirst(own(data.studentId))
+      : undefined;
+    if (student === null)
+      throw new BadRequestException("Talaba topilmadi yoki ushbu tashkilotga tegishli emas");
+    const customer = data.customerId
+      ? await this.prisma.customer.findFirst(own(data.customerId))
+      : undefined;
+    if (customer === null)
+      throw new BadRequestException("Mijoz topilmadi yoki ushbu tashkilotga tegishli emas");
+
+    const wanted = data.branchId || student?.branchId || customer?.branchId || undefined;
+    const branchId = branchCtx ? assertBranchAccess(branchCtx, wanted) : wanted;
+    if (student?.branchId && branchId && student.branchId !== branchId) {
+      throw new BadRequestException("To'lov filiali o'quvchining filiali bilan mos kelmadi");
+    }
+    return branchId;
+  }
+
+  private async assertContract({ contractId, studentId }: CreatePaymentDto, orgId: string) {
+    if (!contractId) return;
+    const contract = await this.prisma.contract.findFirst({
+      where: { id: contractId, organizationId: orgId },
+    });
+    if (!contract)
+      throw new BadRequestException("Shartnoma topilmadi yoki ushbu tashkilotga tegishli emas");
+    if (studentId && contract.studentId !== studentId) {
+      throw new BadRequestException("Tanlangan shartnoma ushbu o'quvchiga tegishli emas");
+    }
+  }
+
+  private async resolveCashbox(id: string | undefined, orgId: string, branchId?: string | null) {
+    if (!id) {
+      return (await this.cashboxService.ensureDefaultCashbox(orgId, branchId || undefined)).id;
+    }
+    const cashbox = await this.prisma.cashbox.findFirst({
+      where: { id, organizationId: orgId, deletedAt: null },
+    });
+    if (!cashbox)
+      throw new BadRequestException("Kassa topilmadi yoki ushbu tashkilotga tegishli emas");
+    if (branchId && cashbox.branchId && branchId !== cashbox.branchId) {
+      throw new BadRequestException("Tanlangan kassa to'lov filialiga tegishli emas");
+    }
+    return cashbox.id;
+  }
+
+  private async announce(payment: Payment, orgId: string) {
+    try {
+      const { id, amount, studentId, customerId, receiptNumber, method, branchId } = payment;
+      await this.workflowService?.processEvent(
+        "payment.created",
+        { id, amount, studentId, customerId, receiptNumber, method, branchId },
+        orgId
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Workflow execution failed for payment.created: ${msg}`);
+    }
+  }
+
   async update(
     id: string,
-    data: { method?: PaymentMethod; notes?: string },
+    data: UpdatePaymentDto,
     orgId: string,
     userId?: string,
     branchCtx?: BranchContext
@@ -387,6 +282,7 @@ export class PaymentsService {
       where: { id },
       data: {
         method: data.method,
+        category: data.category,
         notes: data.notes,
       },
     });
@@ -412,22 +308,15 @@ export class PaymentsService {
     orgId: string,
     branchCtx?: BranchContext
   ) {
-    const branchWhere = branchCtx ? buildBranchWhere(branchCtx) : {};
-    const oldPayment = await this.prisma.payment.findFirst({
-      where: { id, organizationId: orgId, ...branchWhere },
-    });
-    if (!oldPayment)
-      throw new NotFoundException("To'lov topilmadi yoki ushbu filialga kirish huquqi yo'q");
+    const before = await this.findOwn(id, orgId, branchCtx);
 
-    if (oldPayment.status === PaymentStatus.VOIDED) {
-      throw new BadRequestException("Ushbu to'lov allaqachon bekor qilingan (VOIDED)");
-    }
-    if (oldPayment.status === PaymentStatus.REFUNDED) {
-      throw new BadRequestException("Ushbu to'lov allaqachon qaytarilgan (REFUNDED)");
-    }
-
-    const voidedPayment = await this.prisma.$transaction(async (tx) => {
-      const vp = await tx.payment.update({
+    const voided = await this.prisma.$transaction(async (tx) => {
+      const locked = await lockPaidPayment(tx, id);
+      await giveBack(tx, locked, locked.left, {
+        cashboxId: before.cashboxId,
+        description: `To'lov bekor qilindi (Void): ${reason || "Administrator tomonidan"}`,
+      });
+      return tx.payment.update({
         where: { id },
         data: {
           status: PaymentStatus.VOIDED,
@@ -435,158 +324,112 @@ export class PaymentsService {
           voidReason: reason || "Administrator tomonidan bekor qilindi",
         },
       });
-
-      if (oldPayment.studentId) {
-        await tx.student.update({
-          where: { id: oldPayment.studentId },
-          data: {
-            balance: {
-              decrement: Number(oldPayment.amount),
-            },
-          },
-        });
-      }
-
-      // Adjust Cashbox balance atomically
-      if (oldPayment.cashboxId) {
-        const updatedCashbox = await tx.cashbox.update({
-          where: { id: oldPayment.cashboxId },
-          data: { balance: { decrement: Number(oldPayment.amount) } },
-        });
-
-        await tx.transaction.create({
-          data: {
-            organizationId: orgId,
-            branchId: oldPayment.branchId,
-            cashboxId: oldPayment.cashboxId,
-            paymentId: oldPayment.id,
-            type: TransactionType.REFUND,
-            amount: -Number(oldPayment.amount),
-            balanceAfter: updatedCashbox.balance,
-            description: `To'lov bekor qilindi (Void): ${reason || "Administrator tomonidan"}`,
-          },
-        });
-      }
-
-      return vp;
     });
 
     await this.auditService.log({
       organizationId: orgId,
-      branchId: oldPayment.branchId || undefined,
+      branchId: before.branchId || undefined,
       userId,
       action: AuditAction.VOID,
       entityType: "Payment",
       entityId: id,
-      before: oldPayment,
-      after: voidedPayment,
+      before,
+      after: voided,
     });
 
-    return voidedPayment;
+    return voided;
   }
 
   async refundPayment(
     id: string,
-    dtoOrReason: { reason?: string; amount?: number; cashboxId?: string } | string | undefined,
+    dto: RefundPaymentDto = {},
     userId: string | undefined,
     orgId: string,
     branchCtx?: BranchContext
   ) {
-    const reason = typeof dtoOrReason === "string" ? dtoOrReason : dtoOrReason?.reason;
-    const requestedAmount =
-      typeof dtoOrReason === "object" && dtoOrReason?.amount
-        ? Number(dtoOrReason.amount)
-        : undefined;
-    const requestedCashboxId =
-      typeof dtoOrReason === "object" && dtoOrReason?.cashboxId ? dtoOrReason.cashboxId : undefined;
-
-    const branchWhere = branchCtx ? buildBranchWhere(branchCtx) : {};
-    const oldPayment = await this.prisma.payment.findFirst({
-      where: { id, organizationId: orgId, ...branchWhere },
-    });
-    if (!oldPayment)
-      throw new NotFoundException("To'lov topilmadi yoki ushbu filialga kirish huquqi yo'q");
-
-    if (oldPayment.status !== PaymentStatus.PAID) {
-      throw new BadRequestException("Faqat to'langan (PAID) to'lovlarni qaytarish mumkin");
-    }
-
-    const refundAmount =
-      requestedAmount && requestedAmount > 0
-        ? Math.min(requestedAmount, Number(oldPayment.amount))
-        : Number(oldPayment.amount);
-
-    let targetCashboxId = requestedCashboxId || oldPayment.cashboxId;
-    if (requestedCashboxId) {
-      const cb = await this.prisma.cashbox.findFirst({
-        where: { id: requestedCashboxId, organizationId: orgId, deletedAt: null },
-      });
-      if (!cb)
-        throw new BadRequestException(
-          "Tanlangan kassa topilmadi yoki ushbu tashkilotga tegishli emas"
-        );
-      if (branchCtx && cb.branchId) {
-        assertBranchAccess(branchCtx, cb.branchId);
-      }
-    }
-
-    const refundedPayment = await this.prisma.$transaction(async (tx) => {
-      const isFullRefund = refundAmount >= Number(oldPayment.amount);
-      const rp = await tx.payment.update({
-        where: { id },
-        data: {
-          status: isFullRefund ? PaymentStatus.REFUNDED : PaymentStatus.PAID,
-          refundedAt: new Date(),
-          refundReason: reason || "Mijoz talabiga ko'ra qaytarildi",
-        },
-      });
-
-      if (oldPayment.studentId) {
-        await tx.student.update({
-          where: { id: oldPayment.studentId },
-          data: {
-            balance: {
-              decrement: refundAmount,
-            },
-          },
-        });
-      }
-
-      if (targetCashboxId) {
-        const updatedCashbox = await tx.cashbox.update({
-          where: { id: targetCashboxId },
-          data: { balance: { decrement: refundAmount } },
-        });
-
-        await tx.transaction.create({
-          data: {
-            organizationId: orgId,
-            branchId: oldPayment.branchId,
-            cashboxId: targetCashboxId,
-            paymentId: oldPayment.id,
-            type: TransactionType.REFUND,
-            amount: -refundAmount,
-            balanceAfter: updatedCashbox.balance,
-            description: `Pul qaytarildi (Refund ${refundAmount} UZS): ${reason || "Mijoz talabi"}`,
-          },
-        });
-      }
-
-      return rp;
-    });
+    const before = await this.findOwn(id, orgId, branchCtx);
+    const cashboxId = await this.resolveCashbox(
+      dto.cashboxId || before.cashboxId || undefined,
+      orgId,
+      before.branchId
+    );
+    const reason = dto.reason || "Mijoz talabiga ko'ra qaytarildi";
+    const refunded = await this.prisma.$transaction((tx) =>
+      this.refundInside(tx, id, reason, cashboxId, dto.amount)
+    );
 
     await this.auditService.log({
       organizationId: orgId,
-      branchId: oldPayment.branchId || undefined,
+      branchId: before.branchId || undefined,
       userId,
       action: AuditAction.REFUND,
       entityType: "Payment",
       entityId: id,
-      before: oldPayment,
-      after: refundedPayment,
+      before,
+      after: refunded,
     });
 
-    return refundedPayment;
+    return refunded;
+  }
+
+  private async refundInside(
+    tx: Tx,
+    id: string,
+    reason: string,
+    cashboxId: string,
+    requested?: number
+  ) {
+    const locked = await lockPaidPayment(tx, id);
+    const { payment, left } = locked;
+    const amount = requested ? new Prisma.Decimal(requested) : left;
+    if (amount.gt(left)) {
+      throw new BadRequestException(`Bu to'lovdan ko'pi bilan ${left} so'm qaytarish mumkin`);
+    }
+    const { organizationId, branchId } = payment;
+    const refund = await tx.refundRecord.create({
+      data: { organizationId, branchId, cashboxId, paymentId: id, amount, reason },
+    });
+    await giveBack(tx, locked, amount, {
+      cashboxId,
+      refundId: refund.id,
+      description: `Pul qaytarildi (Refund ${amount} UZS): ${reason}`,
+    });
+    return tx.payment.update({
+      where: { id },
+      data: {
+        status: amount.eq(left) ? PaymentStatus.REFUNDED : PaymentStatus.PAID,
+        refundedAt: new Date(),
+        refundReason: reason,
+      },
+    });
+  }
+
+  /** Uses an already received payment to pay an invoice. */
+  async allocatePayment(dto: AllocatePaymentDto, orgId: string, branchCtx: BranchContext) {
+    await this.findOwn(dto.paymentId, orgId, branchCtx);
+    return this.prisma.$transaction(async (tx) => {
+      const { payment, left } = await lockPaidPayment(tx, dto.paymentId);
+      const { _sum } = await tx.paymentAllocation.aggregate({
+        where: { paymentId: payment.id },
+        _sum: { amount: true },
+      });
+      const { invoice, debt } = await lockPayableInvoice(tx, dto.invoiceId, payment);
+      const available = Prisma.Decimal.min(left.minus(_sum.amount || 0), debt);
+      if (available.lt(dto.amount)) {
+        throw new BadRequestException(`Ko'pi bilan ${available} so'm taqsimlash mumkin`);
+      }
+      return allocate(tx, payment.id, invoice.id, new Prisma.Decimal(dto.amount));
+    });
+  }
+
+  private async findOwn(id: string, orgId: string, branchCtx?: BranchContext) {
+    const payment = await this.prisma.payment.findFirst({
+      where: { id, organizationId: orgId, ...(branchCtx ? buildBranchWhere(branchCtx) : {}) },
+      include: { allocations: true },
+    });
+    if (!payment)
+      throw new NotFoundException("To'lov topilmadi yoki ushbu filialga kirish huquqi yo'q");
+    return payment;
   }
 
   async delete(id: string, orgId: string, userId?: string, branchCtx?: BranchContext) {
@@ -594,50 +437,27 @@ export class PaymentsService {
   }
 
   async getFinancialSummary(orgId: string, branchCtx?: BranchContext) {
-    const branchWhere = branchCtx ? buildBranchWhere(branchCtx) : {};
+    const own = { organizationId: orgId, ...(branchCtx ? buildBranchWhere(branchCtx) : {}) };
     const now = new Date();
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const inDebt = { ...own, deletedAt: null, balance: { lt: 0 } };
 
-    const totalIncome = await this.prisma.payment.aggregate({
-      where: { organizationId: orgId, status: PaymentStatus.PAID, deletedAt: null, ...branchWhere },
-      _sum: { amount: true },
-    });
+    const [totalIncome, monthlyIncome, debtorsCount, debtors, cashboxes] = await Promise.all([
+      sumNetPayments(this.prisma, own),
+      sumNetPayments(this.prisma, { ...own, paymentDate: { gte: startOfMonth } }),
+      this.prisma.student.count({ where: inDebt }),
+      this.prisma.student.findMany({
+        where: inDebt,
+        select: { id: true, firstName: true, lastName: true, phone: true, balance: true },
+        orderBy: { balance: "asc" },
+        take: 10,
+      }),
+      this.prisma.cashbox.findMany({
+        where: { ...own, deletedAt: null },
+        select: { id: true, name: true, balance: true, currency: true },
+      }),
+    ]);
 
-    const monthlyIncome = await this.prisma.payment.aggregate({
-      where: {
-        organizationId: orgId,
-        status: PaymentStatus.PAID,
-        deletedAt: null,
-        paymentDate: { gte: startOfMonth },
-        ...branchWhere,
-      },
-      _sum: { amount: true },
-    });
-
-    const debtors = await this.prisma.student.findMany({
-      where: { organizationId: orgId, deletedAt: null, balance: { lt: 0 }, ...branchWhere },
-      select: {
-        id: true,
-        firstName: true,
-        lastName: true,
-        phone: true,
-        balance: true,
-      },
-      orderBy: { balance: "asc" },
-      take: 10,
-    });
-
-    const cashboxes = await this.prisma.cashbox.findMany({
-      where: { organizationId: orgId, deletedAt: null },
-      select: { id: true, name: true, balance: true, currency: true },
-    });
-
-    return {
-      totalIncome: totalIncome._sum.amount || 0,
-      monthlyIncome: monthlyIncome._sum.amount || 0,
-      debtorsCount: debtors.length,
-      debtors,
-      cashboxes,
-    };
+    return { totalIncome, monthlyIncome, debtorsCount, debtors, cashboxes };
   }
 }

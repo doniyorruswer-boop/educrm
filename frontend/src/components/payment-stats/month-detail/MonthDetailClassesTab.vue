@@ -84,16 +84,15 @@
               {{ c.teacherName }}
             </td>
             <td class="py-3 px-4 text-right">
-              <RouterLink :to="`/school/classes/${c.id}?tab=payments`">
-                <AppButton
-                  size="sm"
-                  variant="outline"
-                  icon="solar:document-text-linear"
-                  title="Sinf to'lov tabelini ochish"
-                >
-                  To'lov varaqasi
-                </AppButton>
-              </RouterLink>
+              <AppButton
+                size="sm"
+                variant="outline"
+                icon="solar:document-text-linear"
+                title="Sinfning shu oydagi to'lovlarini ochish"
+                @click="$emit('open-payments', c.name)"
+              >
+                To'lov varaqasi
+              </AppButton>
             </td>
           </tr>
         </tbody>
@@ -124,6 +123,7 @@ export default {
       default: () => [],
     },
   },
+  emits: ["open-payments"],
   data() {
     return {
       currentPage: 1,

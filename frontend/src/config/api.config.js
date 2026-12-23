@@ -34,6 +34,8 @@ export const API_ENDPOINTS = {
     RESTORE: (id) => `/groups/${id}/restore`,
     STUDENTS: (groupId) => `/groups/${groupId}/students`,
     STUDENT_DETAIL: (groupId, studentId) => `/groups/${groupId}/students/${studentId}`,
+    TRANSFER: (groupId, targetGroupId, studentId) =>
+      `/groups/${groupId}/transfer/${targetGroupId}/students/${studentId}`,
     GENERATE_LESSONS: (groupId) => `/groups/${groupId}/generate-lessons`,
   },
   ATTENDANCE: {

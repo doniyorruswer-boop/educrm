@@ -115,7 +115,9 @@ app.directive("permission", vPermission);
 
 app.use(router);
 app.use(createPinia());
-app.use(VueApexCharts);
+// The library registers "apexchart", which <Apexchart> in templates does not match
+// eslint-disable-next-line vue/multi-word-component-names
+app.component("Apexchart", VueApexCharts);
 app.use(PerfectScrollbar);
 app.use(vClickOutside);
 app.mount("#app");

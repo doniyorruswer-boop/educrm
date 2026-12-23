@@ -5,6 +5,7 @@ export interface JwtPayload {
   role: string;
   organizationId: string;
   branchId?: string;
+  type?: "refresh";
   iat?: number;
   exp?: number;
 }

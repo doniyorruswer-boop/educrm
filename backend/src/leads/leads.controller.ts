@@ -96,7 +96,7 @@ export class LeadsController {
   }
 
   @Post(":id/convert")
-  @RequirePermissions("leads.update")
+  @RequirePermissions("crm.convert")
   convertLead(
     @Param("id") id: string,
     @Body() body: ConvertLeadDto,

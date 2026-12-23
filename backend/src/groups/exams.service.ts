@@ -5,6 +5,7 @@ import {
   ForbiddenException,
 } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
+import { PUBLIC_USER_SELECT } from "../constants";
 import { AuditService } from "../audit/audit.service";
 import { AuditAction, Prisma } from "@prisma/client";
 import {
@@ -87,7 +88,7 @@ export class ExamsService {
         group: {
           include: {
             course: true,
-            teacher: true,
+            teacher: { select: PUBLIC_USER_SELECT },
             enrollments: {
               where: { isActive: true },
               include: { student: true },
@@ -202,14 +203,24 @@ export class ExamsService {
     return { success: true, message: "Imtihon muvaffaqiyatli o'chirildi", id: deleted.id };
   }
 
-  async recordGrades(dto: RecordGradesDto, orgId: string, userId?: string) {
+  async recordGrades(
+    dto: RecordGradesDto,
+    orgId: string,
+    userId?: string,
+    branchCtx?: BranchContext
+  ) {
+    const branchFilter = branchCtx ? buildBranchWhere(branchCtx) : {};
     let maxScore = 100;
     let branchId: string | undefined;
 
     // 1. If examId provided, verify exam and its maxScore
     if (dto.examId) {
       const exam = await this.prisma.exam.findFirst({
-        where: { id: dto.examId, group: { organizationId: orgId }, deletedAt: null },
+        where: {
+          id: dto.examId,
+          group: { organizationId: orgId, ...branchFilter },
+          deletedAt: null,
+        },
         include: { group: true },
       });
       if (!exam) {
@@ -219,10 +230,19 @@ export class ExamsService {
       branchId = exam.group.branchId || undefined;
     }
 
+    if (dto.lessonId) {
+      const lesson = await this.prisma.lesson.count({
+        where: { id: dto.lessonId, group: { organizationId: orgId, ...branchFilter } },
+      });
+      if (!lesson) {
+        throw new NotFoundException("Dars topilmadi yoki ushbu tashkilotga tegishli emas");
+      }
+    }
+
     // 2. Validate all student grades and score boundaries
     const studentIds = dto.grades.map((g) => g.studentId);
     const validStudents = await this.prisma.student.findMany({
-      where: { id: { in: studentIds }, organizationId: orgId, deletedAt: null },
+      where: { id: { in: studentIds }, organizationId: orgId, deletedAt: null, ...branchFilter },
       select: { id: true },
     });
 
@@ -292,9 +312,10 @@ export class ExamsService {
     };
   }
 
-  async getStudentGrades(studentId: string, orgId: string) {
+  async getStudentGrades(studentId: string, orgId: string, branchCtx?: BranchContext) {
+    const branchFilter = branchCtx ? buildBranchWhere(branchCtx) : {};
     const student = await this.prisma.student.findFirst({
-      where: { id: studentId, organizationId: orgId, deletedAt: null },
+      where: { id: studentId, organizationId: orgId, deletedAt: null, ...branchFilter },
     });
     if (!student) {
       throw new NotFoundException("O'quvchi topilmadi");

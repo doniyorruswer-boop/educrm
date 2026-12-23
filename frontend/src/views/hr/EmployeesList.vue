@@ -528,9 +528,12 @@ export default {
       if (!confirm(`${emp.firstName} ${emp.lastName}ni xodimlar ro'yxatidan o'chirmoqchimisiz?`))
         return;
       try {
-        await employeesApi.delete(emp.id);
+        const { status } = await employeesApi.delete(emp.id);
         this.alertType = "success";
-        this.alertMessage = "Xodim muvaffaqiyatli o'chirildi!";
+        this.alertMessage =
+          status === "TERMINATED"
+            ? "Xodimning oylik yoki davomat tarixi bor, shuning uchun «Bo'shatilgan» deb belgilandi"
+            : "Xodim muvaffaqiyatli o'chirildi!";
         await this.fetchEmployees();
       } catch (err) {
         this.alertType = "danger";

@@ -129,31 +129,31 @@ export class WorkflowService {
 
     switch (action.type) {
       case "SEND_NOTIFICATION": {
-        const recipient = String(
-          params.recipient || payload.phone || payload.recipient || "+998901234567"
-        );
+        const recipient = params.recipient || payload.phone || payload.recipient;
+        if (!recipient) throw new Error("Xabar qabul qiluvchisi ko'rsatilmagan");
         const channel = (params.channel as NotificationChannel) || NotificationChannel.IN_APP;
         const title = String(
           params.title || `Workflow Action: ${payload.event || "Bildirishnoma"}`
         );
         const body = String(params.body || `Avtomatik xabar: ${JSON.stringify(payload)}`);
         const notification = await this.notificationsService.send(
-          { recipient, channel, title, body },
+          { recipient: String(recipient), channel, title, body },
           orgId
         );
         return { success: true, notificationId: notification.id };
       }
 
       case "CREATE_TASK":
-        this.logger.log(
-          `[WORKFLOW ACTION: CREATE_TASK] Title: ${params.title} | Priority: ${params.priority}`
-        );
-        return { success: true, taskId: "TASK-" + Date.now(), title: String(params.title || "") };
+        throw new Error("CREATE_TASK amali hali ishlab chiqilmagan");
 
       case "UPDATE_STATUS":
-        if (params.targetEntity === "Lead" && typeof payload.leadId === "string") {
+        if (params.targetEntity === "Lead") {
+          // lead.* events carry the lead as "id", other events as "leadId".
+          const isLeadEvent = String(payload.event).startsWith("lead.");
+          const leadId = payload.leadId || (isLeadEvent && payload.id);
+          if (typeof leadId !== "string") throw new Error("Hodisada lid ko'rsatilmagan");
           await this.prisma.lead.updateMany({
-            where: { id: payload.leadId, organizationId: orgId },
+            where: { id: leadId, organizationId: orgId },
             data: { status: params.newStatus as LeadStatus },
           });
         }
@@ -164,8 +164,7 @@ export class WorkflowService {
         };
 
       case "WEBHOOK":
-        this.logger.log(`[WORKFLOW ACTION: WEBHOOK] URL: ${params.url} | Event: ${payload.event}`);
-        return { success: true, url: String(params.url || ""), status: 200 };
+        throw new Error("WEBHOOK amali hali ishlab chiqilmagan");
 
       default:
         return { success: true, message: "Custom action executed" };

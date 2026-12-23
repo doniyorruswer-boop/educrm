@@ -1,8 +1,4 @@
-import {
-  STANDARD_CLASS_NAMES,
-  STUDENT_DEBT_OPTIONS,
-  STUDENT_STAGES,
-} from "@/constants/education.constants";
+import { STUDENT_DEBT_OPTIONS, STUDENT_STAGES } from "@/constants/education.constants";
 
 export const DATE_CHIPS = [
   { id: "ALL", label: "Barchasi" },
@@ -14,7 +10,6 @@ export const DATE_CHIPS = [
 
 export const STAGE_OPTIONS = STUDENT_STAGES;
 export const DEBT_OPTIONS = STUDENT_DEBT_OPTIONS;
-export const CLASS_NAMES_LIST = STANDARD_CLASS_NAMES;
 
 export const TABLE_COLUMNS = [
   { key: "fullName", label: "O'quvchi (F.I.SH)", sortable: true },

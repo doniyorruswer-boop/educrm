@@ -1,6 +1,7 @@
 import { ref } from "vue";
 
 import { paymentService } from "@/services/payment.service";
+import toast from "@/utils/toast";
 
 /**
  * Composable for Student Quick Payments
@@ -26,7 +27,8 @@ export function usePayments() {
       return true;
     } catch (err) {
       console.error("[usePayments] Payment failed:", err);
-      paymentError.value = err.message || "To'lovni amalga oshirishda xatolik";
+      paymentError.value = "To'lov yozilmadi. O'quvchining to'lovlarini tekshirib, qayta urining";
+      toast.error(paymentError.value);
       return false;
     } finally {
       isSubmitting.value = false;

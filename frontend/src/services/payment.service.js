@@ -15,12 +15,12 @@ import {
   PAYMENT_METHODS,
   PAYMENT_STATUS,
 } from "@/constants/payments.constants";
+import { fetchAllPages } from "@/utils/fetch-all-pages";
 
 export const paymentService = {
   async getAll(params = {}) {
     try {
-      const data = await paymentsApi.getAll(params);
-      return Array.isArray(data) ? data : [];
+      return await fetchAllPages(paymentsApi.getAll, params);
     } catch (err) {
       console.error("[PaymentService.getAll] Error fetching payments:", err);
       return [];

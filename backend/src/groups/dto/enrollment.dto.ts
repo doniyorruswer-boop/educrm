@@ -27,7 +27,7 @@ export class CreateGroupEnrollmentDto {
   @ApiPropertyOptional({ description: 'A\'zolik faolmi', default: true })
   @IsBoolean()
   @IsOptional()
-  isActive?: boolean = true;
+  isActive?: boolean;
 }
 
 export class UpdateGroupEnrollmentDto extends PartialType(CreateGroupEnrollmentDto) {}

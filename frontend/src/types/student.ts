@@ -62,3 +62,60 @@ export interface CreateStudentPayload {
 export interface UpdateStudentPayload extends Partial<CreateStudentPayload> {
   id: string;
 }
+
+/** POST /students qabul qiladigan maydonlar (qabul oynasi yuboradiganlari) */
+export interface EnrollStudentPayload {
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email?: string;
+  birthDate?: string;
+  enrolledDate?: string;
+  passportNumber?: string;
+  pinfl?: string;
+  gender?: string;
+  status?: string;
+  level?: string;
+  contactTime?: string;
+  studyDays?: string[];
+  contractNumber?: string;
+  region?: string;
+  city?: string;
+  address?: string;
+  parentName?: string;
+  parentPhone?: string;
+  notes?: string;
+}
+
+/** GET /students javobidagi yozuv: summalar matn bo'lib keladi (Prisma Decimal) */
+export interface ServerStudent {
+  id: string;
+  firstName: string;
+  lastName: string | null;
+  phone: string;
+  status: string;
+  balance: string;
+  parentName: string | null;
+  parentPhone: string | null;
+  createdAt: string;
+  enrollments: { group: { id: string; name: string; course?: { price: string } } }[];
+}
+
+export interface SchoolStudentForm {
+  fullName: string;
+  className: string;
+  stage: string;
+  phone: string;
+  parentName?: string;
+  parentPhone?: string;
+}
+
+export interface SchoolStudentRow extends SchoolStudentForm {
+  id: string;
+  studentId: string;
+  classId?: string;
+  monthlyFee: number;
+  debt: number;
+  createdAt: string;
+  status: string;
+}

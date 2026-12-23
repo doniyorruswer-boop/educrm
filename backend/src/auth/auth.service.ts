@@ -42,7 +42,7 @@ export class AuthService {
     return DEFAULT_ROLE_PERMISSIONS[role] || [];
   }
 
-  private async generateTokens(user: {
+  async generateTokens(user: {
     id: string;
     phone: string;
     role: Role;
@@ -64,7 +64,7 @@ export class AuthService {
     });
 
     const refreshSecret = process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET;
-    const refreshToken = this.jwtService.sign(payload, {
+    const refreshToken = this.jwtService.sign({ ...payload, type: "refresh" }, {
       secret: refreshSecret,
       expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || "7d",
     });
@@ -309,14 +309,20 @@ export class AuthService {
       );
     }
 
-    return this.generateTokens(user);
+    // The super admin stays in the tenant they switched to.
+    return this.generateTokens(
+      user.role === Role.SUPER_ADMIN
+        ? { ...user, organizationId: payload.organizationId || user.organizationId }
+        : user
+    );
   }
 
-  decodeToken(token: string) {
+  /** User id of a genuine access token; an expired one still counts, so logout always works. */
+  userIdFromAccessToken(token: string): string | undefined {
     try {
-      return this.jwtService.decode(token);
+      return this.jwtService.verify<JwtPayload>(token, { ignoreExpiration: true }).sub;
     } catch {
-      return null;
+      return undefined;
     }
   }
 
@@ -502,16 +508,14 @@ export class AuthService {
     };
   }
 
-  async unlockAccount(identifier?: string) {
-    if (!identifier) {
-      const result = await this.prisma.user.updateMany({
-        data: { failedLoginAttempts: 0, lockedUntil: null },
-      });
-      return { success: true, count: result.count, message: "Barcha hisoblar blokdan chiqarildi." };
+  async unlockAccount(identifier: string | undefined, organizationId: string) {
+    const cleanId = identifier?.trim();
+    if (!cleanId) {
+      throw new BadRequestException("Telefon raqami yoki email kiritilmadi");
     }
-    const cleanId = identifier.trim();
     const user = await this.prisma.user.findFirst({
       where: {
+        organizationId,
         OR: [
           { email: { equals: cleanId, mode: "insensitive" } },
           { phone: cleanId },

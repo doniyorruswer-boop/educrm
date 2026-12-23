@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, BadRequestException } from "@nestjs/common";
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+} from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import {
   CreateEmployeeDto,
@@ -6,13 +11,35 @@ import {
   QueryEmployeeDto,
   CreatePayrollDto,
 } from "./dto/employee.dto";
-import { PayrollStatus, Prisma } from "@prisma/client";
+import {
+  Employee,
+  EmployeeStatus,
+  PaymentMethod,
+  PayrollStatus,
+  Prisma,
+  SalaryType,
+} from "@prisma/client";
+import { CashboxService } from "../finance/services/cashbox.service";
+import { lockRow, recordExpense, Tx } from "../finance/ledger";
 
 @Injectable()
 export class EmployeesService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private cashboxService: CashboxService
+  ) {}
 
   async create(dto: CreateEmployeeDto, orgId: string) {
+    if (dto.userId) {
+      const user = await this.prisma.user.findFirst({
+        where: { id: dto.userId, organizationId: orgId },
+      });
+      if (!user) {
+        throw new BadRequestException(
+          "Foydalanuvchi topilmadi yoki ushbu tashkilotga tegishli emas"
+        );
+      }
+    }
     return this.prisma.employee.create({
       data: {
         organizationId: orgId,
@@ -118,76 +145,94 @@ export class EmployeesService {
 
   async remove(id: string, orgId: string) {
     await this.findOne(id, orgId);
-    return this.prisma.employee.delete({
-      where: { id },
-    });
+    const where = { employeeId: id };
+    const [payrolls, attendances] = await Promise.all([
+      this.prisma.payroll.count({ where }),
+      this.prisma.staffAttendance.count({ where }),
+    ]);
+    // Deleting the row would delete the paid salaries and attendance with it.
+    if (payrolls + attendances > 0) {
+      return this.prisma.employee.update({
+        where: { id },
+        data: { status: EmployeeStatus.TERMINATED, terminationDate: new Date() },
+      });
+    }
+    return this.prisma.employee.delete({ where: { id } });
   }
 
   // --- PAYROLL MANAGEMENT ---
 
   async createPayroll(dto: CreatePayrollDto, orgId: string) {
     const employee = await this.findOne(dto.employeeId, orgId);
+    const branchId = dto.branchId || employee.branchId;
+    const cashbox = await this.cashboxService.ensureDefaultCashbox(orgId, branchId || undefined);
 
     const baseAmount = Number(dto.baseAmount);
     const bonusAmount = Number(dto.bonusAmount || 0);
     const deductionAmount = Number(dto.deductionAmount || 0);
     const netAmount = Math.max(0, baseAmount + bonusAmount - deductionAmount);
+    const amounts = { baseAmount, bonusAmount, deductionAmount, netAmount };
 
-    // Optionally create an expense record for financial tracking
-    let expenseId: string | null = null;
-    try {
-      // Find or create default Salary category
-      let category = await this.prisma.expenseCategory.findFirst({
-        where: { organizationId: orgId, name: "Ish haqi va Oylik" },
+    // Salary, expense and cashbox are saved together or not at all.
+    return this.prisma.$transaction(async (tx) => {
+      await this.assertNotPaidTwice(tx, employee, dto.period, baseAmount);
+      const paidVia = dto.paidVia || PaymentMethod.CASH;
+      const expense = await recordExpense(tx, {
+        organizationId: orgId,
+        branchId,
+        cashboxId: cashbox.id,
+        categoryId: await this.salaryCategoryId(tx, orgId),
+        title: `Ish haqi: ${employee.firstName} ${employee.lastName} (${dto.period})`,
+        amount: netAmount,
+        payee: `${employee.firstName} ${employee.lastName}`,
+        paymentMethod: paidVia,
+        notes: `Oylik maosh. Asosiy: ${baseAmount}, Bonus: ${bonusAmount}, Ushlab qolish: ${deductionAmount}`,
       });
-
-      if (!category) {
-        category = await this.prisma.expenseCategory.create({
-          data: {
-            organizationId: orgId,
-            name: "Ish haqi va Oylik",
-            code: "SALARY",
-          },
-        });
-      }
-
-      const expense = await this.prisma.expense.create({
+      return tx.payroll.create({
         data: {
+          ...amounts,
           organizationId: orgId,
-          branchId: dto.branchId || employee.branchId,
-          categoryId: category.id,
-          title: `Ish haqi: ${employee.firstName} ${employee.lastName} (${dto.period})`,
-          amount: netAmount,
-          payee: `${employee.firstName} ${employee.lastName}`,
-          paymentMethod: dto.paidVia || "CASH",
-          notes: `Oylik maosh. Asosiy: ${baseAmount}, Bonus: ${bonusAmount}, Ushlab qolish: ${deductionAmount}`,
+          branchId,
+          employeeId: dto.employeeId,
+          period: dto.period,
+          status: PayrollStatus.PAID,
+          paidVia,
+          paymentDate: new Date(),
+          expenseId: expense.id,
+          notes: dto.notes,
+        },
+        include: {
+          employee: { select: { firstName: true, lastName: true, position: true } },
         },
       });
-      expenseId = expense.id;
-    } catch (e) {
-      // If expense creation fails, proceed with payroll
-    }
-
-    return this.prisma.payroll.create({
-      data: {
-        organizationId: orgId,
-        branchId: dto.branchId || employee.branchId,
-        employeeId: dto.employeeId,
-        period: dto.period,
-        baseAmount,
-        bonusAmount,
-        deductionAmount,
-        netAmount,
-        status: PayrollStatus.PAID,
-        paidVia: dto.paidVia || "CASH",
-        paymentDate: new Date(),
-        expenseId,
-        notes: dto.notes,
-      },
-      include: {
-        employee: { select: { firstName: true, lastName: true, position: true } },
-      },
     });
+  }
+
+  /** A fixed salary may be paid in parts, but all parts of a month cannot exceed it. */
+  private async assertNotPaidTwice(
+    tx: Tx,
+    { id, salaryType, baseSalary }: Employee,
+    period: string,
+    amount: number
+  ) {
+    await lockRow(tx, "Employee", id);
+    if (salaryType !== SalaryType.FIXED) return;
+    const paid = await tx.payroll.aggregate({
+      where: { employeeId: id, period, status: { not: PayrollStatus.CANCELLED } },
+      _sum: { baseAmount: true },
+      _count: true,
+    });
+    if (paid._count > 0 && Number(paid._sum.baseAmount || 0) + amount > Number(baseSalary)) {
+      throw new ConflictException("Bu oy uchun oylik allaqachon to'langan");
+    }
+  }
+
+  private async salaryCategoryId(tx: Tx, organizationId: string) {
+    const category = { organizationId, name: "Ish haqi va Oylik" };
+    const existing = await tx.expenseCategory.findFirst({ where: category });
+    return (
+      existing || (await tx.expenseCategory.create({ data: { ...category, code: "SALARY" } }))
+    ).id;
   }
 
   async getEmployeePayrolls(employeeId: string, orgId: string) {
@@ -204,7 +249,7 @@ export class EmployeesService {
 
   async getPayrollSummary(period: string, orgId: string) {
     const payrolls = await this.prisma.payroll.findMany({
-      where: { period, organizationId: orgId },
+      where: { period, organizationId: orgId, status: { not: PayrollStatus.CANCELLED } },
       include: {
         employee: { select: { firstName: true, lastName: true, position: true, department: true } },
       },

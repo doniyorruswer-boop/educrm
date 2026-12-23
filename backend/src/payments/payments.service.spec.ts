@@ -1,6 +1,7 @@
 import { Test, TestingModule } from "@nestjs/testing";
 import { PaymentsService } from "./payments.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { CashboxService } from "../finance/services/cashbox.service";
 import { AuditService } from "../audit/audit.service";
 import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { PaymentMethod, PaymentStatus } from "@prisma/client";
@@ -60,6 +61,7 @@ describe("PaymentsService (Unit Tests)", () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         PaymentsService,
+        CashboxService,
         { provide: PrismaService, useValue: prisma },
         { provide: AuditService, useValue: auditService },
       ],

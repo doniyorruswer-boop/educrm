@@ -1,4 +1,5 @@
-import { IsString, IsNotEmpty, IsOptional, IsEnum, IsNumber, IsDateString } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsEnum, IsNumber,
+  Min, IsDateString } from 'class-validator';
 import { PaymentMethod } from '@prisma/client';
 
 export class CreateExpenseCategoryDto {
@@ -21,6 +22,7 @@ export class CreateExpenseDto {
   title: string;
 
   @IsNumber()
+  @Min(0.01)
   @IsNotEmpty()
   amount: number;
 
@@ -63,6 +65,7 @@ export class UpdateExpenseDto {
   title?: string;
 
   @IsNumber()
+  @Min(0.01)
   @IsOptional()
   amount?: number;
 

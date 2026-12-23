@@ -313,7 +313,7 @@
           </div>
 
           <!-- Xodimlar & HR -->
-          <div class="item mt-2">
+          <div v-permission="'settings.manage'" class="item mt-2">
             <RouterLink
               to="/employees"
               class="w-full flex text-left rounded-md box-border p-3 hover:bg-gray-200 dark:hover:bg-gray-700"
@@ -394,6 +394,16 @@
             >
               <span class="mr-3 text-xl"><Icon icon="solar:settings-minimalistic-bold" /></span>
               <span class="w-full"> Tizim Sozlamalari </span>
+            </RouterLink>
+
+            <!-- Custom Fields -->
+            <RouterLink
+              v-permission="'settings.manage'"
+              to="/settings/custom-fields"
+              class="w-full flex text-left rounded-md box-border p-3 hover:bg-gray-200 dark:hover:bg-gray-700 mb-1"
+            >
+              <span class="mr-3 text-xl"><Icon icon="solar:widget-add-bold" /></span>
+              <span class="w-full"> Maxsus Maydonlar </span>
             </RouterLink>
           </div>
 

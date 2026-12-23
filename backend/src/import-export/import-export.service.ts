@@ -1,7 +1,9 @@
 import { Injectable, BadRequestException, Logger } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
-import { AuditAction, PaymentMethod, PaymentStatus, StudentStatus } from "@prisma/client";
+import { AuditAction, PaymentMethod, Prisma } from "@prisma/client";
+import { CashboxService } from "../finance/services/cashbox.service";
+import { recordPayment, Tx } from "../finance/ledger";
 import {
   ImportEntityType,
   PreviewImportDto,
@@ -10,13 +12,22 @@ import {
 } from "./dto/import-export.dto";
 import { BranchContext, buildBranchWhere } from "../auth/branch-access";
 
+type StudentRow = Omit<Prisma.StudentCreateManyInput, "organizationId">;
+type CustomerRow = Omit<Prisma.CustomerCreateManyInput, "organizationId">;
+type LeadRow = Omit<Prisma.LeadCreateManyInput, "organizationId">;
+type PaymentRow = Pick<
+  Prisma.PaymentUncheckedCreateInput,
+  "studentId" | "customerId" | "amount" | "method" | "notes"
+>;
+
 @Injectable()
 export class ImportExportService {
   private readonly logger = new Logger(ImportExportService.name);
 
   constructor(
     private prisma: PrismaService,
-    private auditService: AuditService
+    private auditService: AuditService,
+    private cashboxService: CashboxService
   ) {}
 
   // Parse CSV string into array of objects
@@ -109,20 +120,14 @@ export class ImportExportService {
     const errors: { row: number; field: string; error: string; data: Record<string, unknown> }[] =
       [];
 
-    // Pre-fetch existing phones for duplicate checks
+    // Archived students count too: their phone is still taken in the database.
     const existingPhones = new Set<string>();
     if (data.entityType === ImportEntityType.STUDENT) {
       const students = await this.prisma.student.findMany({
-        where: { organizationId: orgId, deletedAt: null },
+        where: { organizationId: orgId },
         select: { phone: true },
       });
       students.forEach((s) => existingPhones.add(s.phone));
-    } else if (data.entityType === ImportEntityType.CUSTOMER) {
-      const customers = await this.prisma.customer.findMany({
-        where: { organizationId: orgId, deletedAt: null },
-        select: { phone: true },
-      });
-      customers.forEach((c) => existingPhones.add(c.phone));
     }
 
     rows.forEach((rawRow, idx) => {
@@ -164,6 +169,7 @@ export class ImportExportService {
           });
           return;
         }
+        existingPhones.add(formattedPhone);
 
         validRows.push({
           firstName,
@@ -202,9 +208,9 @@ export class ImportExportService {
       } else if (data.entityType === ImportEntityType.LEAD) {
         const fullName =
           row.fullname ||
-          row.ism ||
           row.name ||
-          (row.firstname ? `${row.firstname} ${row.lastname || ""}` : null);
+          [row.ism || row.firstname, row.familiya || row.lastname].filter(Boolean).join(" ");
+        const target = row.sinfyokikurs && `Yo'nalish: ${row.sinfyokikurs}`;
         const phone = row.phone || row.telefon || row.tel;
 
         if (!fullName) {
@@ -230,7 +236,8 @@ export class ImportExportService {
           fullName,
           phone: String(phone).replace(/\s+/g, ""),
           source: row.source || row.manba || "IMPORT",
-          notes: row.notes || row.izoh || null,
+          amount: Number(row.amount || row.kutilayotgansumma) || null,
+          notes: [row.notes || row.izoh, target].filter(Boolean).join(". ") || null,
         });
       } else if (data.entityType === ImportEntityType.PAYMENT) {
         const amount = Number(row.amount || row.summa || row.narx);
@@ -246,12 +253,22 @@ export class ImportExportService {
           });
           return;
         }
+        const method = String(row.method || row.usul || "CASH").toUpperCase();
+        if (!(method in PaymentMethod)) {
+          errors.push({
+            row: rowNum,
+            field: "method",
+            error: "To'lov usuli noto'g'ri",
+            data: rawRow,
+          });
+          return;
+        }
 
         validRows.push({
           studentId: studentId || null,
           customerId: customerId || null,
           amount,
-          method: (row.method || row.usul || "CASH").toUpperCase(),
+          method,
           notes: row.notes || row.izoh || "Import to'lovi",
         });
       }
@@ -269,107 +286,72 @@ export class ImportExportService {
   }
 
   async confirm(data: ConfirmImportDto, orgId: string, userId?: string) {
-    const rows = data.rows || [];
-
-    if (rows.length === 0) {
-      throw new BadRequestException("Import qilish uchun tasdiqlangan qatorlar mavjud emas");
+    // The rows come back from the browser, so they are checked again.
+    const { validRows, errors } = await this.preview(data, orgId);
+    if (errors.length > 0) {
+      throw new BadRequestException(`${errors[0].row}-qator: ${errors[0].error}`);
     }
-
-    const inserted = [];
-
-    if (data.entityType === ImportEntityType.STUDENT) {
-      for (const row of rows) {
-        const student = await this.prisma.student.create({
-          data: {
-            organizationId: orgId,
-            firstName: row.firstName,
-            lastName: row.lastName,
-            phone: row.phone,
-            level: row.level,
-            source: row.source || "IMPORT",
-            status: StudentStatus.ACTIVE,
-          },
-        });
-        inserted.push(student);
-      }
-    } else if (data.entityType === ImportEntityType.CUSTOMER) {
-      for (const row of rows) {
-        const customer = await this.prisma.customer.create({
-          data: {
-            organizationId: orgId,
-            firstName: row.firstName,
-            lastName: row.lastName,
-            phone: row.phone,
-            company: row.company,
-            email: row.email,
-          },
-        });
-        inserted.push(customer);
-      }
-    } else if (data.entityType === ImportEntityType.LEAD) {
-      for (const row of rows) {
-        const lead = await this.prisma.lead.create({
-          data: {
-            organizationId: orgId,
-            fullName: row.fullName,
-            phone: row.phone,
-            source: row.source || "IMPORT",
-            notes: row.notes,
-          },
-        });
-        inserted.push(lead);
-      }
-    } else if (data.entityType === ImportEntityType.PAYMENT) {
-      for (const row of rows) {
-        if (row.studentId) {
-          const student = await this.prisma.student.findFirst({
-            where: { id: row.studentId, organizationId: orgId, deletedAt: null },
-          });
-          if (!student)
-            throw new BadRequestException(
-              `Talaba ID (${row.studentId}) ushbu tashkilotga tegishli emas`
-            );
-        }
-        if (row.customerId) {
-          const customer = await this.prisma.customer.findFirst({
-            where: { id: row.customerId, organizationId: orgId, deletedAt: null },
-          });
-          if (!customer)
-            throw new BadRequestException(
-              `Mijoz ID (${row.customerId}) ushbu tashkilotga tegishli emas`
-            );
-        }
-
-        const payment = await this.prisma.payment.create({
-          data: {
-            organizationId: orgId,
-            studentId: row.studentId,
-            customerId: row.customerId,
-            amount: Number(row.amount),
-            method: (row.method as PaymentMethod) || PaymentMethod.CASH,
-            notes: row.notes,
-            receiptNumber: "REC-" + Date.now().toString().slice(-8),
-            status: PaymentStatus.PAID,
-          },
-        });
-        inserted.push(payment);
-      }
-    }
+    const importedCount = await this.saveRows(data.entityType, validRows, orgId, userId);
 
     await this.auditService.log({
       organizationId: orgId,
       userId,
       action: AuditAction.CREATE,
       entityType: `BulkImport_${data.entityType}`,
-      entityId: `imported_${inserted.length}_records`,
-      after: { count: inserted.length, entityType: data.entityType },
+      entityId: `imported_${importedCount}_records`,
+      after: { count: importedCount, entityType: data.entityType },
     });
 
-    return {
-      success: true,
-      entityType: data.entityType,
-      importedCount: inserted.length,
-    };
+    return { success: true, entityType: data.entityType, importedCount };
+  }
+
+  /** Saves all rows or none. */
+  private async saveRows(type: ImportEntityType, rows: unknown[], orgId: string, userId?: string) {
+    const own = <T>() => (rows as T[]).map((row) => ({ ...row, organizationId: orgId }));
+    switch (type) {
+      case ImportEntityType.STUDENT:
+        return (await this.prisma.student.createMany({ data: own<StudentRow>() })).count;
+      case ImportEntityType.CUSTOMER:
+        return (await this.prisma.customer.createMany({ data: own<CustomerRow>() })).count;
+      case ImportEntityType.LEAD:
+        return (await this.prisma.lead.createMany({ data: own<LeadRow>() })).count;
+      default:
+        return this.savePayments(rows as PaymentRow[], orgId, userId);
+    }
+  }
+
+  private async savePayments(rows: PaymentRow[], organizationId: string, receivedById?: string) {
+    const cashbox = await this.cashboxService.ensureDefaultCashbox(organizationId);
+    const batch = `IMP-${Date.now()}`;
+    await this.prisma.$transaction(
+      async (tx) => {
+        for (const [index, row] of rows.entries()) {
+          await recordPayment(tx, {
+            ...row,
+            organizationId,
+            branchId: await this.payerBranch(tx, row, organizationId),
+            cashboxId: cashbox.id,
+            receivedById,
+            receiptNumber: `${batch}-${index + 1}`,
+          });
+        }
+      },
+      // shortcut: about 5 queries a row inside one request, move to a job above ~5000 rows
+      { timeout: 120000 }
+    );
+    return rows.length;
+  }
+
+  private async payerBranch(tx: Tx, row: PaymentRow, organizationId: string) {
+    const own = (id: string) => ({ where: { id, organizationId, deletedAt: null } });
+    const student = row.studentId ? await tx.student.findFirst(own(row.studentId)) : undefined;
+    const customer = row.customerId ? await tx.customer.findFirst(own(row.customerId)) : undefined;
+    if (student === null || customer === null) {
+      throw new BadRequestException(
+        `To'lovchi (${row.studentId || row.customerId}) ushbu tashkilotda topilmadi`
+      );
+    }
+    return student?.branchId || customer?.branchId || null;
   }
 
   async export(

@@ -2,6 +2,8 @@
 
 **Hujjat Maqsadi:** EduHub ERP loyihasida dead code va ortiqcha bog'liqliklarni tizimli ravishda tozalash, refaktoring qilish va barqarorlikni ta'minlashning bosqichma-bosqich yo'l xaritasi.
 
+**Joriy holat:** [STATUS.md](./STATUS.md)
+
 ---
 
 ## 🗺️ Bosqichlar Rejasi (Phased Roadmap)
@@ -95,5 +97,5 @@ graph TD
 - **Muammo:** `KanbanBoard.vue` mavjud, lekin `LeadsKanban.vue` undan hali foydalanmayapti.
 - **Qaror:**
   - `LeadsKanban.vue` sahifasini umumiy `KanbanBoard.vue` ga ulash.
-  - `/settings/custom-fields` yo'lini ochib, unga `FieldDefinitionManager.vue` ni ulash.
+  - `/settings/custom-fields` yo'lini ochib, unga `FieldDefinitionManager.vue` ni ulash. **(Bajarildi, 2026-12-23)**
 - **Sabab:** Reusable komponentlarni to'liq amaliyotga tatbiq etish.

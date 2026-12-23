@@ -104,7 +104,7 @@ export default {
         },
         dataLabels: { enabled: false },
         xaxis: {
-          categories: Array.from({ length: 30 }, (_, i) => `${i + 1}`),
+          categories: this.dailyData.map((_, i) => `${i + 1}`),
           title: {
             text: "Oy sanalari",
             style: { fontSize: "11px", color: CHART_COLORS.AXIS_LABEL },
