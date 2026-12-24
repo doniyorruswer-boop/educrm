@@ -45,14 +45,14 @@ jobs:
         with:
           node-version: 20.x
           cache: 'npm'
-          cache-dependency-path: erp/backend/package-lock.json
+          cache-dependency-path: backend/package-lock.json
 
       - name: Install Dependencies
-        working-directory: erp/backend
+        working-directory: backend
         run: npm ci
 
       - name: Generate Prisma Client & Push Schema
-        working-directory: erp/backend
+        working-directory: backend
         env:
           DATABASE_URL: "postgresql://postgres:postgrespassword@localhost:5432/eduhub_test?schema=public"
         run: |
@@ -60,11 +60,11 @@ jobs:
           npx prisma db push --skip-generate
 
       - name: Verify TypeScript Typecheck
-        working-directory: erp/backend
+        working-directory: backend
         run: npm run typecheck
 
       - name: Run Jest Unit & Integration Tests
-        working-directory: erp/backend
+        working-directory: backend
         env:
           NODE_ENV: test
           DATABASE_URL: "postgresql://postgres:postgrespassword@localhost:5432/eduhub_test?schema=public"
@@ -73,5 +73,5 @@ jobs:
         run: npm test
 
       - name: Verify Backend Build
-        working-directory: erp/backend
+        working-directory: backend
         run: npm run build

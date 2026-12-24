@@ -45,22 +45,26 @@ jobs:
         with:
           node-version: 18.x
           cache: 'npm'
-          cache-dependency-path: erp/backend/package-lock.json
+          cache-dependency-path: backend/package-lock.json
 
       - name: Install Dependencies
-        working-directory: erp/backend
+        working-directory: backend
         run: npm ci
 
-      - name: Generate Prisma Client
-        working-directory: erp/backend
-        run: npx prisma generate
+      - name: Generate Prisma Client & Push Schema
+        working-directory: backend
+        env:
+          DATABASE_URL: "postgresql://postgres:postgrespassword@localhost:5432/eduhub_test?schema=public"
+        run: |
+          npx prisma generate
+          npx prisma db push --skip-generate
 
       - name: Verify TypeScript Types (Typecheck)
-        working-directory: erp/backend
+        working-directory: backend
         run: npm run typecheck
 
       - name: Run Unit & Integration Tests (Jest)
-        working-directory: erp/backend
+        working-directory: backend
         env:
           NODE_ENV: test
           DATABASE_URL: "postgresql://postgres:postgrespassword@localhost:5432/eduhub_test?schema=public"
@@ -69,7 +73,7 @@ jobs:
         run: npm test
 
       - name: Verify Production NestJS Build
-        working-directory: erp/backend
+        working-directory: backend
         run: npm run build
 
   frontend-checks:
@@ -85,12 +89,12 @@ jobs:
         with:
           node-version: 18.x
           cache: 'npm'
-          cache-dependency-path: erp/frontend/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install Dependencies
-        working-directory: erp/frontend
+        working-directory: frontend
         run: npm ci
 
       - name: Verify Frontend Production Build
-        working-directory: erp/frontend
+        working-directory: frontend
         run: npm run build

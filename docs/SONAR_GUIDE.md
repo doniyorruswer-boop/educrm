@@ -111,6 +111,8 @@ npx sonar-scanner \
 
 _Tahlil yakunlangach, konsolda batafsil hisobot havolasi paydo bo'ladi (masalan: `http://localhost:9000/dashboard?id=eduhub-erp`)._
 
+> **GitHub'da:** `sonar.yml` tahlilni faqat repozitoriyda `SONAR_TOKEN` va `SONAR_HOST_URL` kalitlari kiritilgan bo'lsa bajaradi. Ular bo'lmasa, testlar o'tadi, tahlil va Quality Gate o'tkazib yuboriladi, sahifada ogohlantirish chiqadi.
+
 ---
 
 ## 🚦 4. Kod Birlashtirishdan Oldingi Majburiy Checklist (Pre-Merge Quality Checklist)

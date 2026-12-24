@@ -93,8 +93,22 @@ jobs:
         working-directory: frontend
         run: npm run lint:report
 
+      # Without the server address and token there is nothing to scan against
+      - name: Check SonarQube Settings
+        id: sonar
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        run: |
+          if [ -n "$SONAR_TOKEN" ] && [ -n "$SONAR_HOST_URL" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=SonarQube scan skipped::Add the SONAR_TOKEN and SONAR_HOST_URL repository secrets to turn it on"
+          fi
+
       # SonarQube Scanner Action
       - name: SonarQube Code Quality Scan
+        if: steps.sonar.outputs.ready == 'true'
         uses: SonarSource/sonarqube-scan-action@v4
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -102,6 +116,7 @@ jobs:
 
       # SonarQube Quality Gate Check
       - name: SonarQube Quality Gate Verification
+        if: steps.sonar.outputs.ready == 'true'
         uses: SonarSource/sonarqube-quality-gate-action@v1
         timeout-minutes: 5
         env:

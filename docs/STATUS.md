@@ -244,5 +244,5 @@ Tartib: avval xavfsizlik va pul, keyin ko'rinmaydigan ma'lumot, oxirida ko'rinis
 | 6    | Bosh sahifadagi to'qima sonlar (B23)                        | Backend testi                                  | Tugagan   |
 | 7    | Namuna ma'lumotni backendga ulash (6, 7)                    | `CLEANUP_ROADMAP.md` 5-bosqich                 | Keyin     |
 | 8    | Formalarga `src/validation/`, `KanbanBoard.vue`             | `CLEANUP_ROADMAP.md` 4 va 6-bosqich            | Keyin     |
-| 9    | Yozma qoidalar: native elementlar, katta fayllar, CI yo'li  | ESLint, ekran solishtirish                     | Keyin     |
+| 9    | Yozma qoidalar: native elementlar, katta fayllar            | ESLint, ekran solishtirish                     | Keyin     |
 | 10   | Cheksiz ro'yxatlar va sekin so'rovlar: lidlar, bosh sahifa  | So'rovlar soni va vaqti                        | Keyin     |
