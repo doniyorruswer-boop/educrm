@@ -187,6 +187,7 @@ import { Icon } from "@iconify/vue";
 
 import AppButton from "@/components/common/AppButton.vue";
 import vmodal from "@/components/common/AppModal.vue";
+import { useTenantStore } from "@/store/tenant";
 
 export default {
   name: "ClassLessonDetailModal",
@@ -222,6 +223,9 @@ export default {
     },
   },
   emits: ["update:modelValue"],
+  setup() {
+    return { tenantStore: useTenantStore() };
+  },
   data() {
     return {
       localStudents: [],
@@ -231,7 +235,7 @@ export default {
     modalTitle() {
       const subject = this.lesson?.subject || "Dars";
       const clsName = this.currentClass?.name || "1-A";
-      return `${subject} – ${clsName} sinf`;
+      return `${subject} – ${this.tenantStore.classTitle(clsName)}`;
     },
     presentCount() {
       return this.localStudents.filter((s) => s.attendance === "present").length;

@@ -178,6 +178,7 @@
 import { Icon } from "@iconify/vue";
 
 import vmodal from "@/components/common/AppModal.vue";
+import { useTenantStore } from "@/store/tenant";
 
 export default {
   name: "WidgetSettingsModal",
@@ -336,14 +337,14 @@ export default {
             },
             {
               key: "classOccupancy",
-              label: "Sinflar / Xonalar to'lganligi",
+              label: `${useTenantStore().classesLabel} / Xonalar to'lganligi`,
               desc: "Guruhlar va auditoriyalar sig'imi hamda bo'sh o'rinlar ko'rsatkichi",
               badges: ["Maktab", "Bog'cha", "O'quv markazi"],
             },
             {
               key: "todaySchedule",
               label: "Bugungi dars jadvali",
-              desc: "Bugungi auditoriyalar, sinflar va o'qituvchilar bo'yicha darslar jadvali",
+              desc: `Bugungi auditoriyalar, ${useTenantStore().classesLabel.toLowerCase()} va o'qituvchilar bo'yicha darslar jadvali`,
               badges: ["Maktab", "O'quv markazi"],
             },
             {

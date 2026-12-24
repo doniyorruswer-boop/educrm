@@ -46,7 +46,7 @@
         <AppFilterDropdown
           v-model="selectedSubject"
           :options="subjectOptions"
-          label="Fan"
+          :label="tenantStore.subjectLabel"
           all-label="Barchasi"
           all-value="ALL"
           icon="solar:book-bookmark-bold"
@@ -58,7 +58,7 @@
         <AppFilterDropdown
           v-model="selectedSourceClass"
           :options="sourceClassOptions"
-          label="Manba sinf"
+          :label="`Manba ${tenantStore.classLabel.toLowerCase()}`"
           all-label="Barchasi"
           all-value="ALL"
           icon="solar:users-group-rounded-bold"
@@ -287,7 +287,11 @@
             <input
               v-model="groupForm.name"
               type="text"
-              placeholder="Masalan: Ingliz tili — IELTS Pro"
+              :placeholder="
+                tenantStore.isKindergarten
+                  ? 'Masalan: Raqs va ritmika'
+                  : 'Masalan: Ingliz tili — IELTS Pro'
+              "
               :class="[
                 'w-full px-3 py-2 rounded-lg border bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 outline-none transition',
                 formErrors.name
@@ -302,7 +306,7 @@
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block font-bold text-gray-700 dark:text-gray-300 mb-1">
-                Fan <span class="text-rose-500">*</span>
+                {{ tenantStore.subjectLabel }} <span class="text-rose-500">*</span>
               </label>
               <input
                 v-model="groupForm.subject"
@@ -325,12 +329,17 @@
                 class="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 outline-none"
               >
                 <option value="—">—</option>
-                <option value="Beginner">Beginner</option>
-                <option value="Elementary">Elementary</option>
-                <option value="Intermediate">Intermediate</option>
-                <option value="Advanced">Advanced / Kuchaytirilgan</option>
-                <option value="Olimpiada">Olimpiada</option>
-                <option value="To'garak">To'garak</option>
+                <template v-if="tenantStore.isKindergarten">
+                  <option v-for="l in levelOptions" :key="l" :value="l">{{ l }}</option>
+                </template>
+                <template v-else>
+                  <option value="Beginner">Beginner</option>
+                  <option value="Elementary">Elementary</option>
+                  <option value="Intermediate">Intermediate</option>
+                  <option value="Advanced">Advanced / Kuchaytirilgan</option>
+                  <option value="Olimpiada">Olimpiada</option>
+                  <option value="To'garak">To'garak</option>
+                </template>
               </select>
             </div>
           </div>
@@ -401,7 +410,8 @@
           <!-- Sources (Classes included) -->
           <div>
             <label class="block font-bold text-gray-700 dark:text-gray-300 mb-1"
-              >Manba sinflar (O'quvchilar qaysi sinflardan olinadi)</label
+              >Manba {{ classesLower }} ({{ tenantStore.studentLabel }}lar qaysi
+              {{ classesLower }}dan olinadi)</label
             >
             <div
               class="flex items-center gap-1.5 flex-wrap p-2.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/30"
@@ -456,7 +466,7 @@
           >
             <div class="flex items-center justify-between flex-wrap gap-2">
               <div>
-                <span class="text-gray-500">Fan:</span>
+                <span class="text-gray-500">{{ tenantStore.subjectLabel }}:</span>
                 <span class="font-bold text-gray-800 dark:text-gray-100 ml-1">{{
                   selectedGroup.subject
                 }}</span>
@@ -499,7 +509,7 @@
             <input
               v-model="memberSearch"
               type="text"
-              placeholder="O'quvchi ismi yoki sinfi bo'yicha qidirish..."
+              :placeholder="`${tenantStore.studentLabel} ismi yoki ${tenantStore.classLabel.toLowerCase()}i bo'yicha qidirish...`"
               class="w-full pl-9 pr-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs outline-none focus:border-primary"
             />
           </div>
@@ -514,8 +524,8 @@
               >
                 <tr>
                   <th class="py-2.5 px-3 w-10 text-center">#</th>
-                  <th class="py-2.5 px-3">O'quvchi FISH</th>
-                  <th class="py-2.5 px-3 text-center">Sinfi</th>
+                  <th class="py-2.5 px-3">{{ tenantStore.studentLabel }} FISH</th>
+                  <th class="py-2.5 px-3 text-center">{{ tenantStore.classLabel }}i</th>
                   <th class="py-2.5 px-3">Ota-onasi</th>
                   <th class="py-2.5 px-3">Telefon</th>
                   <th class="py-2.5 px-3 text-right">Amal</th>
@@ -559,7 +569,9 @@
                   </td>
                 </tr>
                 <tr v-if="filteredMembers.length === 0">
-                  <td colspan="6" class="py-6 text-center text-gray-400">O'quvchilar topilmadi</td>
+                  <td colspan="6" class="py-6 text-center text-gray-400">
+                    {{ tenantStore.studentLabel }}lar topilmadi
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -568,7 +580,8 @@
           <!-- Footer -->
           <div class="pt-3 border-t dark:border-gray-700 flex items-center justify-between">
             <span class="text-xs text-gray-400">
-              Jami {{ currentMembers.length }} nafar o'quvchi biriktirilgan
+              Jami {{ currentMembers.length }} nafar
+              {{ tenantStore.studentLabel.toLowerCase() }} biriktirilgan
             </span>
             <AppButton variant="outline" size="sm" @click="$refs.membersModal.close()">
               Yopish
@@ -591,10 +604,10 @@
     <!-- 8. Confirm Remove Member Modal (Standart AppConfirmModal) -->
     <AppConfirmModal
       ref="removeMemberConfirmModal"
-      title="O'quvchini chiqarish"
+      :title="`${tenantStore.studentLabel}ni chiqarish`"
       :message="
         memberToRemove
-          ? `«${memberToRemove.fullName}» o'quvchisini ushbu guruhdan chiqarishni tasdiqlaysizmi?`
+          ? `«${memberToRemove.fullName}» ${tenantStore.studentLabel.toLowerCase()}sini ushbu guruhdan chiqarishni tasdiqlaysizmi?`
           : ''
       "
       confirm-text="Tasdiqlash va Chiqarish"
@@ -607,18 +620,22 @@
 <script>
 import { Icon } from "@iconify/vue";
 
+import { KINDERGARTEN_LEVELS } from "@/api/kindergartenData";
 import {
   getLevelGroupStudents,
   loadLevelGroups,
   saveLevelGroups,
   saveLevelGroupStudents,
 } from "@/api/levelGroupsData";
+import { loadSchoolClasses } from "@/api/schoolClassesData";
 import Breadcrumb from "@/components/Breadcrumb.vue";
 import AppButton from "@/components/common/AppButton.vue";
 import AppFilterDropdown from "@/components/common/AppFilterDropdown.vue";
 import vmodal from "@/components/common/AppModal.vue";
 import AppTable from "@/components/common/AppTable.vue";
 import PageTitle from "@/components/common/PageTitle.vue";
+import { STANDARD_CLASS_NAMES } from "@/constants/education.constants";
+import { useTenantStore } from "@/store/tenant";
 import { levelValidationRules, validateForm } from "@/utils/validators";
 
 export default {
@@ -632,26 +649,11 @@ export default {
     AppFilterDropdown,
     vmodal,
   },
+  setup() {
+    return { tenantStore: useTenantStore() };
+  },
   data() {
     return {
-      tableColumns: [
-        { key: "name", label: "Nomi", sortable: true, thClass: "py-3.5 px-4 min-w-[220px]" },
-        { key: "subject", label: "Fan" },
-        { key: "teacherName", label: "O'qituvchi" },
-        {
-          key: "level",
-          label: "Daraja",
-          align: "center",
-          thClass: "py-3.5 px-4 text-center whitespace-nowrap",
-        },
-        { key: "sources", label: "Manbalar (Sinflar)", thClass: "py-3.5 px-4 min-w-[200px]" },
-        {
-          key: "enrolledCount",
-          label: "O'quvchilar",
-          align: "center",
-          thClass: "py-3.5 px-4 text-center whitespace-nowrap",
-        },
-      ],
       groupsList: [],
       searchQuery: "",
       selectedSubject: "ALL",
@@ -680,25 +682,6 @@ export default {
         isLevelOnly: true,
         isArchived: false,
       },
-      availableClasses: [
-        "1-A",
-        "1-B",
-        "2-A",
-        "2-B",
-        "3-A",
-        "3-B",
-        "4-A",
-        "4-B",
-        "5-A",
-        "5-B",
-        "6-A",
-        "6-B",
-        "7-A",
-        "8-A",
-        "9-A",
-        "10-A",
-        "11-A",
-      ],
 
       // Members modal state
       selectedGroup: null,
@@ -709,6 +692,33 @@ export default {
     };
   },
   computed: {
+    classesLower() {
+      return this.tenantStore.classesLabel.toLowerCase();
+    },
+    tableColumns() {
+      const centered = {
+        align: "center",
+        thClass: "py-3.5 px-4 text-center whitespace-nowrap",
+      };
+      return [
+        { key: "name", label: "Nomi", sortable: true, thClass: "py-3.5 px-4 min-w-[220px]" },
+        { key: "subject", label: this.tenantStore.subjectLabel },
+        { key: "teacherName", label: "O'qituvchi" },
+        { key: "level", label: "Daraja", ...centered },
+        {
+          key: "sources",
+          label: `Manbalar (${this.tenantStore.classesLabel})`,
+          thClass: "py-3.5 px-4 min-w-[200px]",
+        },
+        { key: "enrolledCount", label: `${this.tenantStore.studentLabel}lar`, ...centered },
+      ];
+    },
+    availableClasses() {
+      if (this.tenantStore.isKindergarten) {
+        return loadSchoolClasses(this.tenantStore.businessType).map((c) => c.name);
+      }
+      return STANDARD_CLASS_NAMES;
+    },
     subjectOptions() {
       const set = new Set();
       this.groupsList.forEach((g) => {
@@ -726,6 +736,7 @@ export default {
       return Array.from(set).sort();
     },
     levelOptions() {
+      if (this.tenantStore.isKindergarten) return KINDERGARTEN_LEVELS;
       return [
         "Beginner",
         "Elementary",
@@ -786,8 +797,13 @@ export default {
       );
     },
   },
-  mounted() {
-    this.groupsList = loadLevelGroups();
+  watch: {
+    "tenantStore.businessType": {
+      immediate: true,
+      handler(businessType) {
+        this.groupsList = loadLevelGroups(businessType);
+      },
+    },
   },
   methods: {
     resetAllFilters() {
@@ -812,11 +828,11 @@ export default {
         name: "",
         subject: "",
         teacherName: "",
-        level: "Beginner",
-        sources: ["5-A", "5-B"],
+        level: this.levelOptions[0],
+        sources: this.tenantStore.isKindergarten ? [] : ["5-A", "5-B"],
         capacity: 15,
         enrolledCount: 0,
-        room: "201-kabinet",
+        room: this.tenantStore.isKindergarten ? "" : "201-kabinet",
         days: "Dush / Chor / Juma (14:00 - 15:30)",
         isLevelOnly: true,
         isArchived: false,
@@ -852,7 +868,7 @@ export default {
       } else {
         this.groupsList.unshift({ ...this.groupForm });
       }
-      saveLevelGroups(this.groupsList);
+      saveLevelGroups(this.groupsList, this.tenantStore.businessType);
       if (this.$refs.groupModal) {
         this.$refs.groupModal.close();
       }
@@ -866,7 +882,7 @@ export default {
     executeDeleteGroup() {
       if (!this.groupToDelete) return;
       this.groupsList = this.groupsList.filter((item) => item.id !== this.groupToDelete.id);
-      saveLevelGroups(this.groupsList);
+      saveLevelGroups(this.groupsList, this.tenantStore.businessType);
       if (this.$refs.deleteConfirmModal) {
         this.$refs.deleteConfirmModal.close();
       }
@@ -874,7 +890,7 @@ export default {
     },
     openMembersModal(group) {
       this.selectedGroup = group;
-      this.currentMembers = getLevelGroupStudents(group);
+      this.currentMembers = getLevelGroupStudents(group, this.tenantStore.businessType);
       this.memberSearch = "";
       if (this.$refs.membersModal) {
         this.$refs.membersModal.open();
@@ -891,7 +907,7 @@ export default {
       this.currentMembers = this.currentMembers.filter((m) => m.id !== this.memberToRemove.id);
       saveLevelGroupStudents(this.selectedGroup.id, this.currentMembers);
       this.selectedGroup.enrolledCount = this.currentMembers.length;
-      saveLevelGroups(this.groupsList);
+      saveLevelGroups(this.groupsList, this.tenantStore.businessType);
       if (this.$refs.removeMemberConfirmModal) {
         this.$refs.removeMemberConfirmModal.close();
       }

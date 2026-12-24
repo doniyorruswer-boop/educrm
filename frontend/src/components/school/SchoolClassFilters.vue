@@ -12,7 +12,7 @@
         <input
           :value="filters.search"
           type="text"
-          placeholder="O'quvchi ismi, ID, JSHSHIR yoki pasport..."
+          :placeholder="`${tenantStore.studentLabel} ismi, ID, JSHSHIR yoki pasport...`"
           class="w-full pl-9 pr-3.5 h-9 sm:h-9.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 placeholder-gray-400 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition shadow-2xs"
           @input="updateField('search', $event.target.value)"
         />

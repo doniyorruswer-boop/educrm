@@ -13,7 +13,9 @@
           Akademik harakatlar
         </h1>
         <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-          O'quvchilarni sinfdan-sinfga o'tkazish, akademik ta'til va ko'chirish buyruqlari jurnali
+          {{ tenantStore.studentLabel }}larni {{ tenantStore.classLabel.toLowerCase() }}dan-{{
+            tenantStore.classLabel.toLowerCase()
+          }}ga o'tkazish, akademik ta'til va ko'chirish buyruqlari jurnali
         </p>
       </div>
 
@@ -67,6 +69,7 @@
 <script>
 import { Icon } from "@iconify/vue";
 
+import { KINDERGARTEN_ACTIONS } from "@/api/kindergartenData";
 import Breadcrumb from "@/components/Breadcrumb.vue";
 import AppButton from "@/components/common/AppButton.vue";
 import AppDateCell from "@/components/common/AppDateCell.vue";
@@ -74,6 +77,43 @@ import AppGroupBadge from "@/components/common/AppGroupBadge.vue";
 import AppStatusBadge from "@/components/common/AppStatusBadge.vue";
 import AppTable from "@/components/common/AppTable.vue";
 import AppUserCell from "@/components/common/AppUserCell.vue";
+import { useTenantStore } from "@/store/tenant";
+
+const SCHOOL_ACTIONS = [
+  {
+    id: 1,
+    date: "2026-03-01",
+    orderNumber: "B-142",
+    studentName: "Qosimov Timur",
+    actionType: "Sinfni o'zgartirish",
+    fromClass: "1-A",
+    toClass: "1-B",
+    reason: "Ota-onasi arizasiga ko'ra",
+    status: "Tasdiqlangan",
+  },
+  {
+    id: 2,
+    date: "2026-02-15",
+    orderNumber: "B-119",
+    studentName: "Karimov Shahzod",
+    actionType: "Akademik ta'til",
+    fromClass: "2-B",
+    toClass: "Ta'tilda",
+    reason: "Salomatligi sababli (1 yil)",
+    status: "Faol",
+  },
+  {
+    id: 3,
+    date: "2026-01-20",
+    orderNumber: "B-098",
+    studentName: "Saidov Mansur",
+    actionType: "Boshqa maktabga ko'chirish",
+    fromClass: "4-A",
+    toClass: "Chetlatilgan",
+    reason: "Yashash joyi o'zgarganligi munosabati bilan",
+    status: "Bajarildi",
+  },
+];
 
 export default {
   name: "AcademicActionsView",
@@ -87,54 +127,35 @@ export default {
     AppUserCell,
     AppStatusBadge,
   },
-  data() {
-    return {
-      tableColumns: [
+  setup() {
+    return { tenantStore: useTenantStore() };
+  },
+  computed: {
+    tableColumns() {
+      return [
         { key: "date", label: "Sana", sortable: true },
-        { key: "studentName", label: "O'quvchi / Buyruq", sortable: true },
+        { key: "studentName", label: `${this.tenantStore.studentLabel} / Buyruq`, sortable: true },
         { key: "actionType", label: "Harakat turi", sortable: true },
-        { key: "fromClass", label: "Avvalgi sinf", align: "center", sortable: true },
-        { key: "toClass", label: "Yangi sinf / Holat", align: "center", sortable: true },
+        {
+          key: "fromClass",
+          label: `Avvalgi ${this.tenantStore.classLabel.toLowerCase()}`,
+          align: "center",
+          sortable: true,
+        },
+        {
+          key: "toClass",
+          label: `Yangi ${this.tenantStore.classLabel.toLowerCase()} / Holat`,
+          align: "center",
+          sortable: true,
+        },
         { key: "reason", label: "Asos / Sabab", sortable: false },
         { key: "status", label: "Holat", align: "center", sortable: true },
         { key: "actions", label: "Hujjat", align: "right", sortable: false },
-      ],
-      actionsList: [
-        {
-          id: 1,
-          date: "2026-03-01",
-          orderNumber: "B-142",
-          studentName: "Qosimov Timur",
-          actionType: "Sinfni o'zgartirish",
-          fromClass: "1-A",
-          toClass: "1-B",
-          reason: "Ota-onasi arizasiga ko'ra",
-          status: "Tasdiqlangan",
-        },
-        {
-          id: 2,
-          date: "2026-02-15",
-          orderNumber: "B-119",
-          studentName: "Karimov Shahzod",
-          actionType: "Akademik ta'til",
-          fromClass: "2-B",
-          toClass: "Ta'tilda",
-          reason: "Salomatligi sababli (1 yil)",
-          status: "Faol",
-        },
-        {
-          id: 3,
-          date: "2026-01-20",
-          orderNumber: "B-098",
-          studentName: "Saidov Mansur",
-          actionType: "Boshqa maktabga ko'chirish",
-          fromClass: "4-A",
-          toClass: "Chetlatilgan",
-          reason: "Yashash joyi o'zgarganligi munosabati bilan",
-          status: "Bajarildi",
-        },
-      ],
-    };
+      ];
+    },
+    actionsList() {
+      return this.tenantStore.isKindergarten ? KINDERGARTEN_ACTIONS : SCHOOL_ACTIONS;
+    },
   },
 };
 </script>

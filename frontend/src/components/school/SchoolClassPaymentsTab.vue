@@ -12,7 +12,8 @@
           {{ formatMoneyUZS(classInfo.plan || 1499400000) }}
         </div>
         <span class="text-xs text-gray-400"
-          >{{ students.length }} ta o'quvchi bo'yicha yillik reja</span
+          >{{ students.length }} ta {{ tenantStore.studentLabel.toLowerCase() }} bo'yicha yillik
+          reja</span
         >
       </div>
 
@@ -39,7 +40,9 @@
         <div class="text-2xl font-extrabold text-rose-600 dark:text-rose-400">
           {{ formatMoneyUZS((classInfo.plan || 1499400000) - (classInfo.fact || 725374500)) }}
         </div>
-        <span class="text-xs text-rose-500 font-bold">Qarzdor o'quvchilar: 6 nafar</span>
+        <span class="text-xs text-rose-500 font-bold"
+          >Qarzdor {{ tenantStore.studentLabel.toLowerCase() }}lar: 6 nafar</span
+        >
       </div>
     </div>
 
@@ -51,7 +54,8 @@
         class="p-5 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between"
       >
         <h3 class="font-bold text-base text-gray-900 dark:text-white">
-          Sinf o'quvchilari to'lov varaqasi (2025-2026)
+          {{ tenantStore.classLabel }} {{ tenantStore.studentLabel.toLowerCase() }}lari to'lov
+          varaqasi (2025-2026)
         </h3>
         <button
           type="button"
@@ -70,7 +74,7 @@
           >
             <tr>
               <th class="py-3.5 px-3.5 text-center">#</th>
-              <th class="py-3.5 px-4">O'quvchi FISH</th>
+              <th class="py-3.5 px-4">{{ tenantStore.studentLabel }} FISH</th>
               <th class="py-3.5 px-4">Shartnoma summasi</th>
               <th class="py-3.5 px-4">To'langan summa</th>
               <th class="py-3.5 px-4">Qarzdorlik</th>
@@ -134,6 +138,8 @@
 <script>
 import { Icon } from "@iconify/vue";
 
+import { useTenantStore } from "@/store/tenant";
+
 export default {
   name: "SchoolClassPaymentsTab",
   components: {
@@ -150,6 +156,9 @@ export default {
     },
   },
   emits: ["print"],
+  setup() {
+    return { tenantStore: useTenantStore() };
+  },
   methods: {
     formatMoneyUZS(val) {
       if (!val) return "0 UZS";

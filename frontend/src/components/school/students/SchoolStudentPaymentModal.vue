@@ -5,7 +5,9 @@ import AppModal from "@/components/common/AppModal.vue";
 import { useFormatters } from "@/composables/useFormatters";
 import { getPaymentMethodOptions } from "@/config/paymentMethods";
 import { PAYMENT_METHODS } from "@/constants/payments.constants";
+import { useTenantStore } from "@/store/tenant";
 
+const tenantStore = useTenantStore();
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   student: { type: Object, default: null },
@@ -81,7 +83,7 @@ function close() {
         <div v-if="student" class="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg space-y-1">
           <p class="font-bold text-gray-800 dark:text-gray-100">{{ student.fullName }}</p>
           <p class="text-xs text-gray-500 dark:text-gray-400">
-            Sinf: <b>{{ student.className }}</b> | Qarzdorlik:
+            {{ tenantStore.classLabel }}: <b>{{ student.className }}</b> | Qarzdorlik:
             <b :class="student.debt > 0 ? 'text-rose-600' : 'text-emerald-600'">
               {{ formatMoney(student.debt) }}
             </b>

@@ -104,6 +104,7 @@
 import { Icon } from "@iconify/vue";
 
 import vmodal from "@/components/common/AppModal.vue";
+import { useTenantStore } from "@/store/tenant";
 
 export default {
   name: "DownloadWidgetModal",
@@ -132,7 +133,7 @@ export default {
         { id: "financialCards", name: "Moliyaviy ko'rsatkich kartalari" },
         { id: "monthlyEvents", name: "Oylik hodisalar (Lidlar, Sinov, To'lov)" },
         { id: "salesFunnel", name: "Sotuv voronkasi (Kaskad & Matritsa)" },
-        { id: "classOccupancy", name: "Sinflar va xonalar to'lganligi" },
+        { id: "classOccupancy", name: `${useTenantStore().classesLabel} va xonalar to'lganligi` },
         { id: "financialCharts", name: "Oylik to'lovlar tahliliy grafigi" },
         { id: "topDebtors", name: "Top qarzdorlar ro'yxati" },
         { id: "recentPayments", name: "So'nggi to'lovlar reestri" },

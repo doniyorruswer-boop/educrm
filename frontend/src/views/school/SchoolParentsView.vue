@@ -100,8 +100,8 @@
         <AppFilterDropdown
           v-model="selectedClass"
           :options="classList"
-          label="Sinf"
-          all-label="Barcha sinflar"
+          :label="tenantStore.classLabel"
+          :all-label="`Barcha ${tenantStore.classesLabel.toLowerCase()}`"
           all-value="ALL"
           icon="solar:users-group-rounded-bold"
           min-width="min-w-[180px]"
@@ -439,7 +439,7 @@
                 v-model="newParentForm.selectedStudentId"
                 class="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 outline-none focus:border-primary transition"
               >
-                <option value="">-- O'quvchi tanlanmagan --</option>
+                <option value="">-- {{ tenantStore.studentLabel }} tanlanmagan --</option>
                 <option v-for="st in availableStudents" :key="st.id" :value="st.id">
                   {{ st.fullName }} ({{ st.className }})
                 </option>
@@ -479,13 +479,13 @@
 
           <div>
             <label class="block font-bold text-gray-700 dark:text-gray-300 mb-1.5">
-              Mavjud o'quvchilardan tanlang:
+              Mavjud {{ tenantStore.studentLabel.toLowerCase() }}lardan tanlang:
             </label>
             <select
               v-model="selectedChildToAttach"
               class="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 outline-none focus:border-primary transition"
             >
-              <option value="">-- O'quvchini tanlang --</option>
+              <option value="">-- {{ tenantStore.studentLabel }}ni tanlang --</option>
               <option v-for="st in availableStudents" :key="st.id" :value="st.id">
                 {{ st.fullName }} · {{ st.className }}
               </option>
@@ -742,6 +742,8 @@
 <script>
 import { Icon } from "@iconify/vue";
 
+import { getKindergartenChildren } from "@/api/kindergartenData";
+import { loadSchoolClasses } from "@/api/schoolClassesData";
 import {
   addSchoolParent,
   deleteSchoolParent,
@@ -760,6 +762,8 @@ import AppDateRangePicker from "@/components/common/AppDateRangePicker.vue";
 import AppFilterDropdown from "@/components/common/AppFilterDropdown.vue";
 import vmodal from "@/components/common/AppModal.vue";
 import AppTable from "@/components/common/AppTable.vue";
+import { STANDARD_CLASS_NAMES } from "@/constants/education.constants";
+import { useTenantStore } from "@/store/tenant";
 import { formatPhone, parentValidationRules, validateForm } from "@/utils/validators";
 
 export default {
@@ -774,26 +778,11 @@ export default {
     AppDateRangePicker,
     vmodal,
   },
+  setup() {
+    return { tenantStore: useTenantStore() };
+  },
   data() {
     return {
-      tableColumns: [
-        { key: "fullName", label: "F.I.SH" },
-        { key: "phone", label: "Telefon", thClass: "py-3.5 px-4 whitespace-nowrap" },
-        { key: "login", label: "Login", thClass: "py-3.5 px-4 whitespace-nowrap" },
-        { key: "children", label: "Bog'liq o'quvchi", sortable: false },
-        {
-          key: "lastLogin",
-          label: "Oxirgi kirish",
-          align: "center",
-          thClass: "py-3.5 px-4 text-center whitespace-nowrap",
-        },
-        {
-          key: "isActive",
-          label: "Faollik",
-          align: "center",
-          thClass: "py-3.5 px-4 text-center whitespace-nowrap",
-        },
-      ],
       parentsList: [],
       availableStudents: [],
       searchQuery: "",
@@ -843,29 +832,39 @@ export default {
         password: "",
         selectedStudentId: "",
       },
-
-      classList: [
-        "1-A",
-        "1-B",
-        "2-A",
-        "2-B",
-        "3-A",
-        "3-B",
-        "4-A",
-        "4-B",
-        "5-A",
-        "5-B",
-        "6-A",
-        "6-B",
-        "7-A",
-        "8-A",
-        "9-A",
-        "10-A",
-        "11-A",
-      ],
     };
   },
   computed: {
+    tableColumns() {
+      return [
+        { key: "fullName", label: "F.I.SH" },
+        { key: "phone", label: "Telefon", thClass: "py-3.5 px-4 whitespace-nowrap" },
+        { key: "login", label: "Login", thClass: "py-3.5 px-4 whitespace-nowrap" },
+        {
+          key: "children",
+          label: `Bog'liq ${this.tenantStore.studentLabel.toLowerCase()}`,
+          sortable: false,
+        },
+        {
+          key: "lastLogin",
+          label: "Oxirgi kirish",
+          align: "center",
+          thClass: "py-3.5 px-4 text-center whitespace-nowrap",
+        },
+        {
+          key: "isActive",
+          label: "Faollik",
+          align: "center",
+          thClass: "py-3.5 px-4 text-center whitespace-nowrap",
+        },
+      ];
+    },
+    classList() {
+      if (this.tenantStore.isKindergarten) {
+        return loadSchoolClasses(this.tenantStore.businessType).map((c) => c.name);
+      }
+      return STANDARD_CLASS_NAMES;
+    },
     filteredParents() {
       let list = [...this.parentsList];
 
@@ -954,13 +953,20 @@ export default {
       ).length;
     },
   },
-  created() {
-    this.fetchData();
+  watch: {
+    "tenantStore.businessType": {
+      immediate: true,
+      handler() {
+        this.fetchData();
+      },
+    },
   },
   methods: {
     fetchData() {
-      this.parentsList = loadSchoolParents();
-      this.availableStudents = loadSchoolStudents();
+      this.parentsList = loadSchoolParents(this.tenantStore.businessType);
+      this.availableStudents = this.tenantStore.isKindergarten
+        ? getKindergartenChildren()
+        : loadSchoolStudents();
     },
     getInitials(name) {
       if (!name) return "OT";
@@ -1125,13 +1131,11 @@ export default {
         }
       }
 
-      addSchoolParent({
-        fullName: this.newParentForm.fullName,
-        phone: this.newParentForm.phone,
-        telegram: this.newParentForm.telegram,
-        login: this.newParentForm.login,
-        children,
-      });
+      const { fullName, phone, telegram, login } = this.newParentForm;
+      addSchoolParent(
+        { fullName, phone, telegram, login, children },
+        this.tenantStore.businessType
+      );
 
       this.fetchData();
       this.$refs.createModal.close();
@@ -1150,11 +1154,8 @@ export default {
       if (!this.targetParentForChild || !this.selectedChildToAttach) return;
       const student = this.availableStudents.find((s) => s.id === this.selectedChildToAttach);
       if (student) {
-        linkChildToParent(this.targetParentForChild.id, {
-          id: student.id,
-          name: student.fullName,
-          className: student.className,
-        });
+        const child = { id: student.id, name: student.fullName, className: student.className };
+        linkChildToParent(this.targetParentForChild.id, child, this.tenantStore.businessType);
         this.fetchData();
         this.$refs.attachChildModal.close();
         if (this.$toast) {
@@ -1168,7 +1169,8 @@ export default {
     },
     executeUnlinkChild() {
       if (this.childToUnlink) {
-        unlinkChildFromParent(this.childToUnlink.parent.id, this.childToUnlink.child.name);
+        const { parent, child } = this.childToUnlink;
+        unlinkChildFromParent(parent.id, child.name, this.tenantStore.businessType);
         this.fetchData();
         this.childToUnlink = null;
         if (this.$toast) {
@@ -1255,7 +1257,7 @@ export default {
     },
     executeDeleteParent() {
       if (this.parentToDelete) {
-        deleteSchoolParent(this.parentToDelete.id);
+        deleteSchoolParent(this.parentToDelete.id, this.tenantStore.businessType);
         this.fetchData();
         this.parentToDelete = null;
         if (this.$toast) {
@@ -1267,10 +1269,10 @@ export default {
       this.$refs.bulkDeleteConfirmModal.open();
     },
     executeBulkDelete() {
-      const current = loadSchoolParents();
+      const current = loadSchoolParents(this.tenantStore.businessType);
       const idsSet = new Set(this.selectedParentIds);
       const remaining = current.filter((p) => !idsSet.has(p.id));
-      saveSchoolParents(remaining);
+      saveSchoolParents(remaining, this.tenantStore.businessType);
       this.selectedParentIds = [];
       this.fetchData();
       if (this.$toast) {
@@ -1285,7 +1287,7 @@ export default {
         this.parentsList[idx].isActive = newActive;
         this.parentsList = [...this.parentsList];
       }
-      updateSchoolParent(parent.id, { isActive: newActive });
+      updateSchoolParent(parent.id, { isActive: newActive }, this.tenantStore.businessType);
       if (this.$toast) {
         this.$toast.success(
           newActive

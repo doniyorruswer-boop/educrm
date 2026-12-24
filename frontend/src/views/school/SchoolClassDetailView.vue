@@ -67,6 +67,7 @@
 </template>
 
 <script>
+import { getKindergartenWeek } from "@/api/kindergartenData";
 import { getClassById, getStudentsByClass, loadSchoolClasses } from "@/api/schoolClassesData";
 import SchoolClassFilters from "@/components/school/SchoolClassFilters.vue";
 import SchoolClassHeader from "@/components/school/SchoolClassHeader.vue";
@@ -76,6 +77,66 @@ import SchoolClassStudentsTable from "@/components/school/SchoolClassStudentsTab
 import SchoolClassTimetableTab from "@/components/school/SchoolClassTimetableTab.vue";
 import { useTenantStore } from "@/store/tenant";
 import { toast } from "@/utils/toast";
+
+const SCHOOL_WEEK = [
+  {
+    name: "Dushanba",
+    lessons: [
+      { subject: "Ona tili", teacher: "Normatova R.", time: "08:00 - 08:45" },
+      { subject: "Matematika", teacher: "Karimova Z.", time: "08:50 - 09:35" },
+      { subject: "O'qish savodxonligi", teacher: "Normatova R.", time: "09:45 - 10:30" },
+      { subject: "Tabiiy fanlar", teacher: "Saidov E.", time: "10:35 - 11:20" },
+      { subject: "Jismoniy tarbiya", teacher: "Rahimov A.", time: "11:25 - 12:10" },
+    ],
+  },
+  {
+    name: "Seshanba",
+    lessons: [
+      { subject: "Matematika", teacher: "Karimova Z.", time: "08:00 - 08:45" },
+      { subject: "Ingliz tili", teacher: "Smith J.", time: "08:50 - 09:35" },
+      { subject: "Ona tili", teacher: "Normatova R.", time: "09:45 - 10:30" },
+      { subject: "Tasviriy san'at", teacher: "Aliyeva D.", time: "10:35 - 11:20" },
+      { subject: "Musiqa", teacher: "Berdiyev O.", time: "11:25 - 12:10" },
+    ],
+  },
+  {
+    name: "Chorshanba",
+    lessons: [
+      { subject: "O'qish savodxonligi", teacher: "Normatova R.", time: "08:00 - 08:45" },
+      { subject: "Matematika", teacher: "Karimova Z.", time: "08:50 - 09:35" },
+      { subject: "Rus tili", teacher: "Ivanova E.", time: "09:45 - 10:30" },
+      { subject: "Texnologiya", teacher: "Usmonov B.", time: "10:35 - 11:20" },
+      { subject: "Tarbiya", teacher: "Normatova R.", time: "11:25 - 12:10" },
+    ],
+  },
+  {
+    name: "Payshanba",
+    lessons: [
+      { subject: "Ona tili", teacher: "Normatova R.", time: "08:00 - 08:45" },
+      { subject: "Matematika", teacher: "Karimova Z.", time: "08:50 - 09:35" },
+      { subject: "Ingliz tili", teacher: "Smith J.", time: "09:45 - 10:30" },
+      { subject: "Tabiiy fanlar", teacher: "Saidov E.", time: "10:35 - 11:20" },
+      { subject: "Jismoniy tarbiya", teacher: "Rahimov A.", time: "11:25 - 12:10" },
+    ],
+  },
+  {
+    name: "Juma",
+    lessons: [
+      { subject: "O'qish savodxonligi", teacher: "Normatova R.", time: "08:00 - 08:45" },
+      { subject: "Matematika", teacher: "Karimova Z.", time: "08:50 - 09:35" },
+      { subject: "Rus tili", teacher: "Ivanova E.", time: "09:45 - 10:30" },
+      { subject: "Informatika", teacher: "Rustamov D.", time: "10:35 - 11:20" },
+      { subject: "Sinf soati", teacher: "Normatova R.", time: "11:25 - 12:10" },
+    ],
+  },
+  {
+    name: "Shanba",
+    lessons: [
+      { subject: "To'garak mashg'uloti", teacher: "Maxsus ustoz", time: "09:00 - 10:30" },
+      { subject: "Robototexnika / Shaxmat", teacher: "Qodirov S.", time: "10:45 - 12:15" },
+    ],
+  },
+];
 
 export default {
   name: "SchoolClassDetailView",
@@ -140,68 +201,14 @@ export default {
         studentsCount: 28,
       },
       students: [],
-      weekDays: [
-        {
-          name: "Dushanba",
-          lessons: [
-            { subject: "Ona tili", teacher: "Normatova R.", time: "08:00 - 08:45" },
-            { subject: "Matematika", teacher: "Karimova Z.", time: "08:50 - 09:35" },
-            { subject: "O'qish savodxonligi", teacher: "Normatova R.", time: "09:45 - 10:30" },
-            { subject: "Tabiiy fanlar", teacher: "Saidov E.", time: "10:35 - 11:20" },
-            { subject: "Jismoniy tarbiya", teacher: "Rahimov A.", time: "11:25 - 12:10" },
-          ],
-        },
-        {
-          name: "Seshanba",
-          lessons: [
-            { subject: "Matematika", teacher: "Karimova Z.", time: "08:00 - 08:45" },
-            { subject: "Ingliz tili", teacher: "Smith J.", time: "08:50 - 09:35" },
-            { subject: "Ona tili", teacher: "Normatova R.", time: "09:45 - 10:30" },
-            { subject: "Tasviriy san'at", teacher: "Aliyeva D.", time: "10:35 - 11:20" },
-            { subject: "Musiqa", teacher: "Berdiyev O.", time: "11:25 - 12:10" },
-          ],
-        },
-        {
-          name: "Chorshanba",
-          lessons: [
-            { subject: "O'qish savodxonligi", teacher: "Normatova R.", time: "08:00 - 08:45" },
-            { subject: "Matematika", teacher: "Karimova Z.", time: "08:50 - 09:35" },
-            { subject: "Rus tili", teacher: "Ivanova E.", time: "09:45 - 10:30" },
-            { subject: "Texnologiya", teacher: "Usmonov B.", time: "10:35 - 11:20" },
-            { subject: "Tarbiya", teacher: "Normatova R.", time: "11:25 - 12:10" },
-          ],
-        },
-        {
-          name: "Payshanba",
-          lessons: [
-            { subject: "Ona tili", teacher: "Normatova R.", time: "08:00 - 08:45" },
-            { subject: "Matematika", teacher: "Karimova Z.", time: "08:50 - 09:35" },
-            { subject: "Ingliz tili", teacher: "Smith J.", time: "09:45 - 10:30" },
-            { subject: "Tabiiy fanlar", teacher: "Saidov E.", time: "10:35 - 11:20" },
-            { subject: "Jismoniy tarbiya", teacher: "Rahimov A.", time: "11:25 - 12:10" },
-          ],
-        },
-        {
-          name: "Juma",
-          lessons: [
-            { subject: "O'qish savodxonligi", teacher: "Normatova R.", time: "08:00 - 08:45" },
-            { subject: "Matematika", teacher: "Karimova Z.", time: "08:50 - 09:35" },
-            { subject: "Rus tili", teacher: "Ivanova E.", time: "09:45 - 10:30" },
-            { subject: "Informatika", teacher: "Rustamov D.", time: "10:35 - 11:20" },
-            { subject: "Sinf soati", teacher: "Normatova R.", time: "11:25 - 12:10" },
-          ],
-        },
-        {
-          name: "Shanba",
-          lessons: [
-            { subject: "To'garak mashg'uloti", teacher: "Maxsus ustoz", time: "09:00 - 10:30" },
-            { subject: "Robototexnika / Shaxmat", teacher: "Qodirov S.", time: "10:45 - 12:15" },
-          ],
-        },
-      ],
     };
   },
   computed: {
+    weekDays() {
+      return this.tenantStore.isKindergarten
+        ? getKindergartenWeek(this.classInfo.teacherName)
+        : SCHOOL_WEEK;
+    },
     classOptions() {
       const list = loadSchoolClasses(this.tenantStore.businessType);
       const suffix = this.tenantStore.classLabel.toLowerCase() + "i";
@@ -378,9 +385,13 @@ export default {
       } else if (type === "import") {
         this.showNotification("Excel import oynasi ochildi");
       } else if (type === "export") {
-        this.showNotification("O'quvchilar ro'yxati Excelga export qilindi!");
+        this.showNotification(
+          `${this.tenantStore.studentLabel}lar ro'yxati Excelga export qilindi!`
+        );
       } else if (type === "passwords") {
-        this.showNotification(`${this.tenantStore.classLabel} o'quvchilari parollari yangilandi!`);
+        this.showNotification(
+          `${this.tenantStore.classLabel} ${this.tenantStore.studentLabel.toLowerCase()}lari parollari yangilandi!`
+        );
       } else if (type === "promote") {
         if (
           confirm(
@@ -396,11 +407,11 @@ export default {
     handleBulkAction(type) {
       if (type === "transfer") {
         this.showNotification(
-          `${this.selectedStudentIds.length} ta o'quvchi boshqa ${this.tenantStore.classLabel.toLowerCase()}ga ko'chirildi`
+          `${this.selectedStudentIds.length} ta ${this.tenantStore.studentLabel.toLowerCase()} boshqa ${this.tenantStore.classLabel.toLowerCase()}ga ko'chirildi`
         );
       } else if (type === "payment-sheet") {
         this.showNotification(
-          `${this.selectedStudentIds.length} ta o'quvchi uchun to'lov varaqasi tayyorlandi`
+          `${this.selectedStudentIds.length} ta ${this.tenantStore.studentLabel.toLowerCase()} uchun to'lov varaqasi tayyorlandi`
         );
       }
     },

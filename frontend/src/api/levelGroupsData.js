@@ -1,5 +1,6 @@
 // Mock & Persistence Data for Level Groups (Darajalar va to'garaklar)
-import { getStudentsByClass } from "@/api/schoolClassesData";
+import { isKindergarten, KINDERGARTEN_LEVEL_GROUPS, storageKeyFor } from "@/api/kindergartenData";
+import { getStudentsByClass, loadSchoolClasses } from "@/api/schoolClassesData";
 
 export const INITIAL_LEVEL_GROUPS = [
   {
@@ -160,9 +161,9 @@ export const INITIAL_LEVEL_GROUPS = [
 
 const STORAGE_KEY = "educrm_level_groups_data";
 
-export function loadLevelGroups() {
+export function loadLevelGroups(businessType) {
   if (typeof window !== "undefined" && window.localStorage) {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    const saved = localStorage.getItem(storageKeyFor(STORAGE_KEY, businessType));
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
@@ -170,16 +171,26 @@ export function loadLevelGroups() {
       } catch (e) {}
     }
   }
-  return JSON.parse(JSON.stringify(INITIAL_LEVEL_GROUPS));
+  const initial = isKindergarten(businessType) ? KINDERGARTEN_LEVEL_GROUPS : INITIAL_LEVEL_GROUPS;
+  return JSON.parse(JSON.stringify(initial));
 }
 
-export function saveLevelGroups(list) {
+export function saveLevelGroups(list, businessType) {
   if (typeof window !== "undefined" && window.localStorage) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    localStorage.setItem(storageKeyFor(STORAGE_KEY, businessType), JSON.stringify(list));
   }
 }
 
-export function getLevelGroupStudents(group) {
+/** Manba guruhning bolalari: bog'chada "Guruhlar" sahifasidagi ro'yxatning o'zi. */
+function getSourceStudents(name, businessType) {
+  if (!isKindergarten(businessType)) {
+    return getStudentsByClass(name.toLowerCase().replace(/\s+/g, "-"), name, 25, "SCHOOL");
+  }
+  const source = loadSchoolClasses(businessType).find((c) => c.name === name);
+  return source ? getStudentsByClass(source.id, name, source.studentsCount, businessType) : [];
+}
+
+export function getLevelGroupStudents(group, businessType) {
   if (!group || !group.sources || group.sources.length === 0) return [];
 
   const key = `educrm_level_students_${group.id}`;
@@ -199,8 +210,7 @@ export function getLevelGroupStudents(group) {
   let added = 0;
 
   group.sources.forEach((clsName, cIdx) => {
-    const classId = clsName.toLowerCase().replace(/\s+/g, "-");
-    const classStudents = getStudentsByClass(classId, clsName, 25, "SCHOOL");
+    const classStudents = getSourceStudents(clsName, businessType);
 
     // Pick 2-3 students from this class
     const take = Math.min(3, Math.max(1, Math.ceil(target / group.sources.length)));

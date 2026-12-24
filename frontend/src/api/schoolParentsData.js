@@ -1,5 +1,7 @@
 // Maktab ota-onalari ma'lumotlar bazasi (To'liq O'zbek tilida)
 
+import { getKindergartenChildren, isKindergarten, storageKeyFor } from "@/api/kindergartenData";
+
 export const initialSchoolParents = [
   {
     id: "par-1",
@@ -176,12 +178,29 @@ export const initialSchoolParents = [
 
 const STORAGE_KEY = "crm_school_parents_v1";
 
-export function loadSchoolParents() {
+/** Bog'cha ota-onalari guruhlardagi bolalardan olinadi, shunda ism va telefon ikki joyda bir xil. */
+const kindergartenParents = () =>
+  getKindergartenChildren(2)
+    .map((child) => ({
+      id: `par-${child.id}`,
+      fullName: child.parentName,
+      phone: child.parentPhone,
+      login: generateLoginFromName(child.parentName),
+      children: [{ id: child.id, name: child.fullName, className: child.className }],
+      lastLogin: null,
+      createdAt: "2026-09-08",
+      status: "active",
+      telegram: "",
+    }))
+    .filter((parent, i, all) => all.findIndex((p) => p.login === parent.login) === i);
+
+export function loadSchoolParents(businessType) {
+  const samples = isKindergarten(businessType) ? kindergartenParents() : initialSchoolParents;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKeyFor(STORAGE_KEY, businessType));
     if (!raw) {
-      const initial = initialSchoolParents.map((p) => ({ ...p, isActive: p.isActive !== false }));
-      saveSchoolParents(initial);
+      const initial = samples.map((p) => ({ ...p, isActive: p.isActive !== false }));
+      saveSchoolParents(initial, businessType);
       return initial;
     }
     const data = JSON.parse(raw);
@@ -192,24 +211,24 @@ export function loadSchoolParents() {
       }));
       return normalized;
     }
-    const initial = initialSchoolParents.map((p) => ({ ...p, isActive: p.isActive !== false }));
+    const initial = samples.map((p) => ({ ...p, isActive: p.isActive !== false }));
     return initial;
   } catch (e) {
     console.error("loadSchoolParents error:", e);
-    return initialSchoolParents.map((p) => ({ ...p, isActive: p.isActive !== false }));
+    return samples.map((p) => ({ ...p, isActive: p.isActive !== false }));
   }
 }
 
-export function saveSchoolParents(list) {
+export function saveSchoolParents(list, businessType) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    localStorage.setItem(storageKeyFor(STORAGE_KEY, businessType), JSON.stringify(list));
   } catch (e) {
     console.error("saveSchoolParents error:", e);
   }
 }
 
-export function addSchoolParent(parentData) {
-  const list = loadSchoolParents();
+export function addSchoolParent(parentData, businessType) {
+  const list = loadSchoolParents(businessType);
   const id = "par-" + Date.now();
   const now = new Date();
   const pad = (n) => String(n).padStart(2, "0");
@@ -229,30 +248,30 @@ export function addSchoolParent(parentData) {
   };
 
   list.unshift(newParent);
-  saveSchoolParents(list);
+  saveSchoolParents(list, businessType);
   return newParent;
 }
 
-export function updateSchoolParent(id, updatedFields) {
-  const list = loadSchoolParents();
+export function updateSchoolParent(id, updatedFields, businessType) {
+  const list = loadSchoolParents(businessType);
   const idx = list.findIndex((p) => p.id === id);
   if (idx !== -1) {
     list[idx] = { ...list[idx], ...updatedFields };
-    saveSchoolParents(list);
+    saveSchoolParents(list, businessType);
     return list[idx];
   }
   return null;
 }
 
-export function deleteSchoolParent(id) {
-  const list = loadSchoolParents();
+export function deleteSchoolParent(id, businessType) {
+  const list = loadSchoolParents(businessType);
   const filtered = list.filter((p) => p.id !== id);
-  saveSchoolParents(filtered);
+  saveSchoolParents(filtered, businessType);
   return filtered;
 }
 
-export function linkChildToParent(parentId, childObj) {
-  const list = loadSchoolParents();
+export function linkChildToParent(parentId, childObj, businessType) {
+  const list = loadSchoolParents(businessType);
   const idx = list.findIndex((p) => p.id === parentId);
   if (idx !== -1) {
     const parent = list[idx];
@@ -263,19 +282,19 @@ export function linkChildToParent(parentId, childObj) {
     );
     if (!exists) {
       parent.children.push(childObj);
-      saveSchoolParents(list);
+      saveSchoolParents(list, businessType);
     }
     return parent;
   }
   return null;
 }
 
-export function unlinkChildFromParent(parentId, childName) {
-  const list = loadSchoolParents();
+export function unlinkChildFromParent(parentId, childName, businessType) {
+  const list = loadSchoolParents(businessType);
   const idx = list.findIndex((p) => p.id === parentId);
   if (idx !== -1) {
     list[idx].children = (list[idx].children || []).filter((c) => c.name !== childName);
-    saveSchoolParents(list);
+    saveSchoolParents(list, businessType);
     return list[idx];
   }
   return null;

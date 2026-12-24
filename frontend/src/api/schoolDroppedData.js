@@ -1,5 +1,7 @@
 // Maktabdan/Guruhdan chetlatilgan o'quvchilar ma'lumotlar bazasi
 
+import { isKindergarten, KINDERGARTEN_DROPPED, storageKeyFor } from "@/api/kindergartenData";
+
 export const initialDroppedStudents = [
   {
     id: "drop-101",
@@ -82,9 +84,9 @@ export const initialDroppedStudents = [
 
 const STORAGE_KEY = "educrm_dropped_students_list";
 
-export function loadSchoolDroppedStudents() {
+export function loadSchoolDroppedStudents(businessType) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKeyFor(STORAGE_KEY, businessType));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
@@ -94,36 +96,37 @@ export function loadSchoolDroppedStudents() {
   } catch (e) {
     console.error("Error loading dropped students from localStorage:", e);
   }
-  saveSchoolDroppedStudents(initialDroppedStudents);
-  return [...initialDroppedStudents];
+  const initial = isKindergarten(businessType) ? KINDERGARTEN_DROPPED : initialDroppedStudents;
+  saveSchoolDroppedStudents(initial, businessType);
+  return [...initial];
 }
 
-export function saveSchoolDroppedStudents(list) {
+export function saveSchoolDroppedStudents(list, businessType) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    localStorage.setItem(storageKeyFor(STORAGE_KEY, businessType), JSON.stringify(list));
   } catch (e) {
     console.error("Error saving dropped students to localStorage:", e);
   }
 }
 
-export function deleteDroppedStudent(id) {
-  const list = loadSchoolDroppedStudents();
+export function deleteDroppedStudent(id, businessType) {
+  const list = loadSchoolDroppedStudents(businessType);
   const filtered = list.filter((s) => s.id !== id);
-  saveSchoolDroppedStudents(filtered);
+  saveSchoolDroppedStudents(filtered, businessType);
   return filtered;
 }
 
-export function restoreDroppedStudent(id, targetClass = null) {
-  const list = loadSchoolDroppedStudents();
+export function restoreDroppedStudent(id, targetClass = null, businessType) {
+  const list = loadSchoolDroppedStudents(businessType);
   const student = list.find((s) => s.id === id);
   if (!student) return null;
 
   const filtered = list.filter((s) => s.id !== id);
-  saveSchoolDroppedStudents(filtered);
+  saveSchoolDroppedStudents(filtered, businessType);
 
   // Faol o'quvchilar safiga qo'shish
   try {
-    const STUDENTS_STORAGE_KEY = "educrm_school_students_list";
+    const STUDENTS_STORAGE_KEY = storageKeyFor("educrm_school_students_list", businessType);
     const studentsRaw = localStorage.getItem(STUDENTS_STORAGE_KEY);
     let students = studentsRaw ? JSON.parse(studentsRaw) : [];
 
@@ -152,13 +155,13 @@ export function restoreDroppedStudent(id, targetClass = null) {
   return student;
 }
 
-export function addDroppedStudent(data) {
-  const list = loadSchoolDroppedStudents();
+export function addDroppedStudent(data, businessType) {
+  const list = loadSchoolDroppedStudents(businessType);
   const newRecord = {
     id: `drop-${Date.now()}`,
     studentId: data.studentId || String(Date.now()),
     fullName: data.fullName,
-    className: data.className || "1-A",
+    className: data.className || "—",
     phone: data.phone || "",
     droppedDate: data.droppedDate || new Date().toISOString().split("T")[0],
     reasonCategory: data.reasonCategory || "Boshqa sabab",
@@ -166,6 +169,6 @@ export function addDroppedStudent(data) {
     notes: data.notes || "",
   };
   list.unshift(newRecord);
-  saveSchoolDroppedStudents(list);
+  saveSchoolDroppedStudents(list, businessType);
   return newRecord;
 }

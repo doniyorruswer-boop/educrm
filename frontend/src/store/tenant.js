@@ -71,6 +71,13 @@ export const useTenantStore = defineStore("tenant", {
       if (state.businessType === "KINDERGARTEN") return "Tarbiyachi";
       return "Mentor";
     },
+    studentLabel: (state) =>
+      state.businessType === "KINDERGARTEN" ? "Tarbiyalanuvchi" : "O'quvchi",
+    subjectLabel: (state) => (state.businessType === "KINDERGARTEN" ? "Mashg'ulot" : "Fan"),
+    periodLabel: (state) => (state.businessType === "KINDERGARTEN" ? "Davr" : "Chorak"),
+    // Bog'cha guruhining nomida "guruhi" so'zi bor, maktab sinfiga esa "sinf" qo'shiladi.
+    classTitle: (state) => (name) =>
+      state.businessType === "KINDERGARTEN" ? name : `${name} sinf`,
     promoteActionLabel: (state) => {
       if (state.businessType === "SCHOOL") return "Sinfni keyingi yilga o'tkazish";
       if (state.businessType === "KINDERGARTEN") return "Katta guruhga o'tkazish";

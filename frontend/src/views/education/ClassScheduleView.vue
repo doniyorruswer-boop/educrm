@@ -103,12 +103,14 @@
 <script>
 import {
   generateWeeksForQuarter,
-  ROOMS_LIST,
-  SCHEDULE_CLASSES,
-  SCHOOL_QUARTERS,
-  SUBJECTS_LIST,
-  TEACHERS_LIST,
+  getQuarters,
+  getRooms,
+  getSampleLessons,
+  getScheduleClasses,
+  getSubjects,
+  getTeachers,
 } from "@/api/scheduleData";
+import { getStudentsByClass } from "@/api/schoolClassesData";
 import { initialSchoolStudents } from "@/api/schoolStudentsData";
 import AppConfirmModal from "@/components/common/AppConfirmModal.vue";
 import ClassLessonAddModal from "@/components/education/ClassLessonAddModal.vue";
@@ -117,6 +119,7 @@ import ClassLessonEditModal from "@/components/education/ClassLessonEditModal.vu
 import ClassScheduleGrid from "@/components/education/ClassScheduleGrid.vue";
 import ClassScheduleHeader from "@/components/education/ClassScheduleHeader.vue";
 import ScheduleTemplateModal from "@/components/education/ScheduleTemplateModal.vue";
+import { useTenantStore } from "@/store/tenant";
 import toast from "@/utils/toast";
 
 export default {
@@ -130,15 +133,13 @@ export default {
     ScheduleTemplateModal,
     AppConfirmModal,
   },
+  setup() {
+    return { tenantStore: useTenantStore() };
+  },
   data() {
     return {
       activeClassId: this.$route.params.classId || "1-a",
       activeQuarterId: this.$route.query.quarter || "1",
-      quarters: SCHOOL_QUARTERS,
-      allClasses: SCHEDULE_CLASSES,
-      subjectsList: SUBJECTS_LIST,
-      teachersList: TEACHERS_LIST,
-      roomsList: ROOMS_LIST,
       showTemplatesModal: false,
 
       // Dars vaqtlari (1-dan 5-darsgacha)
@@ -168,6 +169,21 @@ export default {
     };
   },
   computed: {
+    quarters() {
+      return getQuarters(this.tenantStore.businessType);
+    },
+    allClasses() {
+      return getScheduleClasses(this.tenantStore.businessType);
+    },
+    subjectsList() {
+      return getSubjects(this.tenantStore.businessType);
+    },
+    teachersList() {
+      return getTeachers(this.tenantStore.businessType);
+    },
+    roomsList() {
+      return getRooms(this.tenantStore.businessType);
+    },
     activeQuarter() {
       return this.quarters.find((q) => q.id === this.activeQuarterId) || this.quarters[0];
     },
@@ -181,7 +197,10 @@ export default {
       );
     },
     classStudents() {
-      const clsName = this.currentClass.name;
+      const { id, name: clsName, studentsCount } = this.currentClass;
+      if (this.tenantStore.isKindergarten) {
+        return getStudentsByClass(id, clsName, studentsCount, this.tenantStore.businessType);
+      }
       const filtered = initialSchoolStudents.filter((s) => s.className === clsName);
       if (filtered.length > 0) return filtered;
       return [
@@ -192,6 +211,12 @@ export default {
     },
   },
   watch: {
+    "tenantStore.businessType": {
+      immediate: true,
+      handler() {
+        this.loadClassSchedule();
+      },
+    },
     "$route.params.classId"(newId) {
       if (newId) {
         this.activeClassId = newId;
@@ -204,9 +229,6 @@ export default {
         this.loadClassSchedule();
       }
     },
-  },
-  mounted() {
-    this.loadClassSchedule();
   },
   methods: {
     changeClass(newClassId) {
@@ -241,15 +263,7 @@ export default {
       }
 
       // Default mock darslar: bu chorakdagi darslarni taqsimlaymiz
-      const sampleSubjects = [
-        { subject: "Chizmachilik", teacher: "Normatov Jamshid Normatovich", room: "200-xona" },
-        { subject: "Matematika", teacher: "Karimova Zilola", room: "200-xona" },
-        { subject: "Ona tili", teacher: "Normatova Ruxshona", room: "101-xona" },
-        { subject: "Ingliz tili", teacher: "Aliyeva Dildora", room: "302-xona" },
-        { subject: "Informatika (IT)", teacher: "Saidov Elyor", room: "IT-Lab 1" },
-        { subject: "Jismoniy tarbiya", teacher: "Mamatov Sherzod", room: "Sport zal" },
-        { subject: "Tarbiya", teacher: "Normatova Ruxshona", room: "101-xona" },
-      ];
+      const sampleSubjects = getSampleLessons(this.currentClass, this.tenantStore.businessType);
 
       const initialMap = {};
       this.weeksList.forEach((week, wIdx) => {
@@ -343,15 +357,7 @@ export default {
       this.showAddModal = false;
     },
     generateSchedule() {
-      const sampleSubjects = [
-        { subject: "Chizmachilik", teacher: "Normatov Jamshid Normatovich", room: "200-xona" },
-        { subject: "Matematika", teacher: "Karimova Zilola", room: "200-xona" },
-        { subject: "Ona tili", teacher: "Normatova Ruxshona", room: "101-xona" },
-        { subject: "Ingliz tili", teacher: "Aliyeva Dildora", room: "302-xona" },
-        { subject: "Informatika (IT)", teacher: "Saidov Elyor", room: "IT-Lab 1" },
-        { subject: "Jismoniy tarbiya", teacher: "Mamatov Sherzod", room: "Sport zal" },
-        { subject: "Tarbiya", teacher: "Normatova Ruxshona", room: "101-xona" },
-      ];
+      const sampleSubjects = getSampleLessons(this.currentClass, this.tenantStore.businessType);
 
       const newMap = {};
       this.weeksList.forEach((week, wIdx) => {

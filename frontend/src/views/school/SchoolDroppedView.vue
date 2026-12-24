@@ -20,7 +20,7 @@
         </AppButton>
 
         <AppButton variant="primary" icon="solar:user-minus-bold" @click="openExcludeModal">
-          O'quvchini chetlatish
+          {{ tenantStore.studentLabel }}ni chetlatish
         </AppButton>
       </div>
     </div>
@@ -94,8 +94,8 @@
         <AppFilterDropdown
           v-model="selectedClass"
           :options="classFilterOptions"
-          label="Sinf"
-          all-label="Barcha sinflar"
+          :label="tenantStore.classLabel"
+          :all-label="`Barcha ${tenantStore.classesLabel.toLowerCase()}`"
           all-value="ALL"
           icon="solar:users-group-rounded-bold"
           min-width="min-w-[190px]"
@@ -124,8 +124,8 @@
       :show-index="true"
       index-label="№"
       :per-page="perPage"
-      item-label="o'quvchi"
-      empty-text="Chetlatilgan o'quvchilar topilmadi"
+      :item-label="tenantStore.studentLabel.toLowerCase()"
+      :empty-text="`Chetlatilgan ${tenantStore.studentLabel.toLowerCase()}lar topilmadi`"
       empty-description="Qidiruv yoki sana parametrlarini o'zgartiring yoki filtrlarni tozalang."
     >
       <!-- Ommaviy amallar sloti -->
@@ -190,7 +190,7 @@
           <button
             type="button"
             class="h-8 px-3 rounded-lg bg-primary hover:bg-primary/90 active:bg-primary text-white font-semibold text-xs transition-colors flex items-center gap-1.5 shadow-2xs cursor-pointer select-none"
-            title="O'quvchilar safiga qayta tiklash"
+            :title="`${tenantStore.studentLabel}lar safiga qayta tiklash`"
             @click="initiateRestore(row)"
           >
             <Icon icon="solar:restart-circle-bold" class="text-sm" />
@@ -217,8 +217,8 @@
     <Vmodal
       ref="restoreModalRef"
       :hide-button="true"
-      title="O'quvchini qayta tiklash"
-      subtitle="O'quvchini faol holatga va sinf safiga qaytarish"
+      :title="`${tenantStore.studentLabel}ni qayta tiklash`"
+      :subtitle="`${tenantStore.studentLabel}ni faol holatga va ${tenantStore.classLabel.toLowerCase()} safiga qaytarish`"
       btn-text-submit="Qayta tiklash"
       btn-text-close="Bekor qilish"
       btn-color-submit="bg-primary hover:bg-primary/90 text-white"
@@ -259,8 +259,9 @@
           </div>
 
           <p class="text-gray-500 dark:text-gray-400 text-[11px] leading-relaxed">
-            Tasdiqlangach, o'quvchi chetlatilganlar ro'yxatidan chiqariladi va faol o'quvchilar
-            ro'yxatida ko'rina boshlaydi.
+            Tasdiqlangach, {{ tenantStore.studentLabel.toLowerCase() }} chetlatilganlar ro'yxatidan
+            chiqariladi va faol {{ tenantStore.studentLabel.toLowerCase() }}lar ro'yxatida ko'rina
+            boshlaydi.
           </p>
         </div>
       </template>
@@ -271,7 +272,7 @@
       ref="bulkRestoreModalRef"
       :hide-button="true"
       title="Ommaviy qayta tiklash"
-      subtitle="Tanlangan o'quvchilarni faol saflarga qaytarish"
+      :subtitle="`Tanlangan ${tenantStore.studentLabel.toLowerCase()}larni faol saflarga qaytarish`"
       btn-text-submit="Barchasini tiklash"
       btn-text-close="Bekor qilish"
       btn-color-submit="bg-primary hover:bg-primary/90 text-white"
@@ -284,11 +285,13 @@
       <template #body>
         <div class="space-y-3 text-left text-xs font-lexend">
           <p class="text-gray-700 dark:text-gray-200">
-            Haqiqatan ham tanlangan <b>{{ selectedStudentIds.length }}</b> ta o'quvchini faol
-            saflarga qaytarmoqchimisiz?
+            Haqiqatan ham tanlangan <b>{{ selectedStudentIds.length }}</b> ta
+            {{ tenantStore.studentLabel.toLowerCase() }}ni faol saflarga qaytarmoqchimisiz?
           </p>
           <p class="text-[11px] text-gray-400">
-            Har bir o'quvchi avvalgi sinfiga tiklanadi va holati «Faol»ga o'zgartiriladi.
+            Har bir {{ tenantStore.studentLabel.toLowerCase() }} avvalgi
+            {{ tenantStore.classLabel.toLowerCase() }}iga tiklanadi va holati «Faol»ga
+            o'zgartiriladi.
           </p>
         </div>
       </template>
@@ -297,13 +300,13 @@
     <!-- Yakkama-yakka o'chirish tasdiq modali (AppConfirmModal) -->
     <AppConfirmModal
       ref="deleteConfirmModalRef"
-      title="O'quvchini butunlay o'chirish"
+      :title="`${tenantStore.studentLabel}ni butunlay o'chirish`"
       :message="
         selectedStudentToDelete
           ? selectedStudentToDelete.fullName + ' ni tizimdan butunlay o\'chirmoqchimisiz?'
           : ''
       "
-      description="Ushbu amalni ortga qaytarib bo'lmaydi. O'quvchining barcha yozuvlari bazadan to'liq o'chiriladi."
+      :description="`Ushbu amalni ortga qaytarib bo'lmaydi. ${tenantStore.studentLabel}ning barcha yozuvlari bazadan to'liq o'chiriladi.`"
       confirm-text="Ha, o'chirilsin"
       cancel-text="Bekor qilish"
       variant="danger"
@@ -313,13 +316,9 @@
     <!-- Ommaviy o'chirish tasdiq modali (AppConfirmModal) -->
     <AppConfirmModal
       ref="bulkDeleteConfirmModalRef"
-      title="Tanlangan o'quvchilarni o'chirish"
-      :message="
-        'Tanlangan ' +
-        selectedStudentIds.length +
-        ' ta o\'quvchini butunlay o\'chirib tashlamoqchimisiz?'
-      "
-      description="Bu amal tanlangan barcha o'quvchilar yozuvlarini bazadan o'chiradi va uni ortga qaytarib bo'lmaydi."
+      :title="`Tanlangan ${tenantStore.studentLabel.toLowerCase()}larni o'chirish`"
+      :message="`Tanlangan ${selectedStudentIds.length} ta ${tenantStore.studentLabel.toLowerCase()}ni butunlay o'chirib tashlamoqchimisiz?`"
+      :description="`Bu amal tanlangan barcha ${tenantStore.studentLabel.toLowerCase()}lar yozuvlarini bazadan o'chiradi va uni ortga qaytarib bo'lmaydi.`"
       confirm-text="Ha, barchasi o'chirilsin"
       cancel-text="Bekor qilish"
       variant="danger"
@@ -330,8 +329,8 @@
     <Vmodal
       ref="excludeModalRef"
       :hide-button="true"
-      title="O'quvchini chetlatish"
-      subtitle="Faol o'quvchini chetlatilganlar ro'yxatiga o'tkazish"
+      :title="`${tenantStore.studentLabel}ni chetlatish`"
+      :subtitle="`Faol ${tenantStore.studentLabel.toLowerCase()}ni chetlatilganlar ro'yxatiga o'tkazish`"
       btn-text-submit="Chetlatish"
       btn-text-close="Bekor qilish"
       btn-color-submit="bg-red-600 hover:bg-red-700 text-white"
@@ -345,14 +344,14 @@
         <div class="space-y-3.5 text-left text-xs font-lexend">
           <div>
             <label class="block font-semibold text-gray-700 dark:text-gray-300 mb-1">
-              O'quvchini tanlang <span class="text-red-500">*</span>
+              {{ tenantStore.studentLabel }}ni tanlang <span class="text-red-500">*</span>
             </label>
             <select
               v-model="excludeForm.studentId"
               class="w-full h-9 sm:h-9.5 px-3 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition"
               @change="onActiveStudentSelect"
             >
-              <option value="" disabled>O'quvchini tanlang...</option>
+              <option value="" disabled>{{ tenantStore.studentLabel }}ni tanlang...</option>
               <option v-for="st in activeStudentsOptions" :key="st.id" :value="st.id">
                 {{ st.fullName }} ({{ st.className }})
               </option>
@@ -425,7 +424,8 @@
 <script>
 import { Icon } from "@iconify/vue";
 
-import { courseCenterGroups, schoolClasses } from "@/api/schoolClassesData";
+import { getKindergartenChildren } from "@/api/kindergartenData";
+import { courseCenterGroups, loadSchoolClasses, schoolClasses } from "@/api/schoolClassesData";
 import {
   addDroppedStudent,
   deleteDroppedStudent,
@@ -521,6 +521,8 @@ export default {
     availableClasses() {
       if (this.tenantStore.isSchool) {
         return schoolClasses.map((c) => c.name);
+      } else if (this.tenantStore.isKindergarten) {
+        return loadSchoolClasses(this.tenantStore.businessType).map((g) => g.name);
       } else {
         return courseCenterGroups.map((g) => g.name);
       }
@@ -569,13 +571,21 @@ export default {
       });
     },
   },
-  mounted() {
-    this.loadData();
+  watch: {
+    "tenantStore.businessType": {
+      immediate: true,
+      handler() {
+        this.loadData();
+      },
+    },
   },
   methods: {
     loadData() {
-      this.droppedList = loadSchoolDroppedStudents();
-      this.activeStudentsOptions = initialSchoolStudents.map((s) => ({
+      this.droppedList = loadSchoolDroppedStudents(this.tenantStore.businessType);
+      const students = this.tenantStore.isKindergarten
+        ? getKindergartenChildren()
+        : initialSchoolStudents;
+      this.activeStudentsOptions = students.map((s) => ({
         id: s.id,
         fullName: s.fullName,
         className: s.className,
@@ -675,7 +685,7 @@ export default {
     confirmRestore() {
       if (!this.selectedStudentToRestore) return;
       const student = this.selectedStudentToRestore;
-      restoreDroppedStudent(student.id, this.targetRestoreClass);
+      restoreDroppedStudent(student.id, this.targetRestoreClass, this.tenantStore.businessType);
       this.selectedStudentIds = this.selectedStudentIds.filter((id) => id !== student.id);
       this.loadData();
       if (this.$refs.restoreModalRef) {
@@ -694,14 +704,16 @@ export default {
     confirmBulkRestore() {
       const count = this.selectedStudentIds.length;
       for (const id of this.selectedStudentIds) {
-        restoreDroppedStudent(id);
+        restoreDroppedStudent(id, null, this.tenantStore.businessType);
       }
       this.selectedStudentIds = [];
       this.loadData();
       if (this.$refs.bulkRestoreModalRef) {
         this.$refs.bulkRestoreModalRef.close();
       }
-      this.notifySuccess(`${count} ta o'quvchi muvaffaqiyatli qayta tiklandi`);
+      this.notifySuccess(
+        `${count} ta ${this.tenantStore.studentLabel.toLowerCase()} muvaffaqiyatli qayta tiklandi`
+      );
     },
     // Yakkama-yakka o'chirish
     initiateDelete(student) {
@@ -713,7 +725,7 @@ export default {
     confirmDelete() {
       if (!this.selectedStudentToDelete) return;
       const student = this.selectedStudentToDelete;
-      deleteDroppedStudent(student.id);
+      deleteDroppedStudent(student.id, this.tenantStore.businessType);
       this.selectedStudentIds = this.selectedStudentIds.filter((id) => id !== student.id);
       this.loadData();
       if (this.$refs.deleteConfirmModalRef) {
@@ -730,14 +742,16 @@ export default {
     confirmBulkDelete() {
       const count = this.selectedStudentIds.length;
       for (const id of this.selectedStudentIds) {
-        deleteDroppedStudent(id);
+        deleteDroppedStudent(id, this.tenantStore.businessType);
       }
       this.selectedStudentIds = [];
       this.loadData();
       if (this.$refs.bulkDeleteConfirmModalRef) {
         this.$refs.bulkDeleteConfirmModalRef.close();
       }
-      this.notifySuccess(`${count} ta o'quvchi ro'yxatdan butunlay o'chirildi`);
+      this.notifySuccess(
+        `${count} ta ${this.tenantStore.studentLabel.toLowerCase()} ro'yxatdan butunlay o'chirildi`
+      );
     },
     // Chetlatish amali
     openExcludeModal() {
@@ -767,14 +781,14 @@ export default {
     },
     submitExclude() {
       if (!this.excludeForm.studentId || !this.excludeForm.fullName) {
-        alert("Iltimos, o'quvchini tanlang");
+        alert(`Iltimos, ${this.tenantStore.studentLabel.toLowerCase()}ni tanlang`);
         return;
       }
       if (!this.excludeForm.reason) {
         alert("Iltimos, chetlatish sababini kiriting");
         return;
       }
-      addDroppedStudent({
+      const record = {
         studentId: this.excludeForm.studentId,
         fullName: this.excludeForm.fullName,
         className: this.excludeForm.className,
@@ -782,7 +796,8 @@ export default {
         droppedDate: this.excludeForm.droppedDate,
         reasonCategory: this.excludeForm.reasonCategory,
         reason: this.excludeForm.reason,
-      });
+      };
+      addDroppedStudent(record, this.tenantStore.businessType);
       this.loadData();
       if (this.$refs.excludeModalRef) {
         this.$refs.excludeModalRef.close();
@@ -802,7 +817,9 @@ export default {
         selected,
         `tanlangan_chetlatilganlar_${new Date().toISOString().split("T")[0]}.csv`
       );
-      this.notifySuccess("Tanlangan o'quvchilar muvaffaqiyatli export qilindi");
+      this.notifySuccess(
+        `Tanlangan ${this.tenantStore.studentLabel.toLowerCase()}lar muvaffaqiyatli export qilindi`
+      );
     },
     downloadCsv(list, filename) {
       const rows = [

@@ -13,7 +13,9 @@
       <div class="flex items-center gap-2.5">
         <!-- Sinfni tezkor almashtirish triggeri -->
         <div class="flex items-center gap-2 text-xs">
-          <span class="text-gray-500 dark:text-gray-400 font-medium">Sinf:</span>
+          <span class="text-gray-500 dark:text-gray-400 font-medium"
+            >{{ tenantStore.classLabel }}:</span
+          >
           <div ref="triggerRef" class="inline-block">
             <AppButton variant="outline" size="md" @click="toggleDropdown">
               <span class="font-bold text-gray-800 dark:text-gray-100">
@@ -30,7 +32,7 @@
           icon="solar:arrow-left-linear"
           to="/education/schedule"
         >
-          Sinflarga qaytish
+          {{ tenantStore.classesLabel }}ga qaytish
         </AppButton>
       </div>
     </div>
@@ -87,7 +89,7 @@
           {{ activeQuarter.name }} | {{ activeQuarter.dateRangeText }}
         </h2>
         <span class="px-2.5 py-1 rounded-lg text-xs font-bold bg-primary text-white shadow-2xs">
-          {{ currentClass.name }} sinf
+          {{ tenantStore.classTitle(currentClass.name) }}
         </span>
       </div>
 
@@ -113,6 +115,7 @@ import { Icon } from "@iconify/vue";
 import { SCHOOL_QUARTERS } from "@/api/scheduleData";
 import Breadcrumb from "@/components/Breadcrumb.vue";
 import AppButton from "@/components/common/AppButton.vue";
+import { useTenantStore } from "@/store/tenant";
 
 export default {
   name: "ClassScheduleHeader",
@@ -148,6 +151,9 @@ export default {
     },
   },
   emits: ["change-class", "change-quarter", "generate", "open-templates"],
+  setup() {
+    return { tenantStore: useTenantStore() };
+  },
   data() {
     return {
       isDropdownOpen: false,

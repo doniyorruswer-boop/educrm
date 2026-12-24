@@ -13,7 +13,8 @@
           Baholar jurnali
         </h1>
         <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-          Sinflar va fanlar kesimida kundalik baholar va davomat jurnali
+          {{ tenantStore.classesLabel }} va {{ tenantStore.subjectLabel.toLowerCase() }}lar kesimida
+          kundalik baholar va davomat jurnali
         </p>
       </div>
 
@@ -32,18 +33,20 @@
       <div class="flex items-center gap-3 flex-wrap">
         <!-- Sinf selektori -->
         <div class="flex items-center gap-1.5 text-xs">
-          <span class="text-gray-500">Sinf:</span>
+          <span class="text-gray-500">{{ tenantStore.classLabel }}:</span>
           <select
             v-model="selectedClass"
             class="bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg px-3 py-1.5 font-bold text-xs text-gray-800 dark:text-gray-100 focus:outline-hidden focus:ring-1 focus:ring-primary"
           >
-            <option v-for="c in classesList" :key="c.id" :value="c.name">{{ c.name }} sinf</option>
+            <option v-for="c in classesList" :key="c.id" :value="c.name">
+              {{ tenantStore.classTitle(c.name) }}
+            </option>
           </select>
         </div>
 
         <!-- Fan selektori -->
         <div class="flex items-center gap-1.5 text-xs">
-          <span class="text-gray-500">Fan:</span>
+          <span class="text-gray-500">{{ tenantStore.subjectLabel }}:</span>
           <select
             v-model="selectedSubject"
             class="bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg px-3 py-1.5 font-bold text-xs text-gray-800 dark:text-gray-100 focus:outline-hidden focus:ring-1 focus:ring-primary"
@@ -61,16 +64,16 @@
             v-model="selectedQuarter"
             class="bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg px-3 py-1.5 font-bold text-xs text-gray-800 dark:text-gray-100 focus:outline-hidden focus:ring-1 focus:ring-primary"
           >
-            <option value="q1">1-Chorak</option>
-            <option value="q2">2-Chorak</option>
-            <option value="q3">3-Chorak (Hozirgi)</option>
-            <option value="q4">4-Chorak</option>
+            <option v-for="n in 4" :key="n" :value="`q${n}`">
+              {{ n }}-{{ tenantStore.periodLabel }}{{ n === 3 ? " (Hozirgi)" : "" }}
+            </option>
           </select>
         </div>
       </div>
 
       <div class="text-xs text-gray-500">
-        O'qituvchi: <strong class="text-gray-800 dark:text-gray-200">Normatova Ruxshona</strong>
+        {{ tenantStore.isKindergarten ? tenantStore.teacherRoleLabel : "O'qituvchi" }}:
+        <strong class="text-gray-800 dark:text-gray-200">{{ teacherName }}</strong>
       </div>
     </div>
 
@@ -84,7 +87,7 @@
             class="bg-gray-50 dark:bg-gray-800/80 border-b border-gray-200 dark:border-gray-800 text-gray-600 dark:text-gray-300"
           >
             <th class="py-3 px-3 w-12 text-center font-bold">#</th>
-            <th class="py-3 px-4 w-60 font-bold">O'quvchi F.I.SH</th>
+            <th class="py-3 px-4 w-60 font-bold">{{ tenantStore.studentLabel }} F.I.SH</th>
             <th
               v-for="d in daysHeaders"
               :key="d"
@@ -138,9 +141,10 @@
 </template>
 
 <script>
-import { SCHEDULE_CLASSES, SUBJECTS_LIST } from "@/api/scheduleData";
+import { getScheduleClasses, getSubjects } from "@/api/scheduleData";
 import Breadcrumb from "@/components/Breadcrumb.vue";
 import AppButton from "@/components/common/AppButton.vue";
+import { useTenantStore } from "@/store/tenant";
 
 export default {
   name: "GradebookView",
@@ -148,12 +152,13 @@ export default {
     Breadcrumb,
     AppButton,
   },
+  setup() {
+    return { tenantStore: useTenantStore() };
+  },
   data() {
     return {
-      classesList: SCHEDULE_CLASSES,
-      subjectsList: SUBJECTS_LIST,
-      selectedClass: "1-A",
-      selectedSubject: "Matematika",
+      selectedClass: "",
+      selectedSubject: "",
       selectedQuarter: "q3",
       daysHeaders: [1, 3, 5, 8, 10, 12, 15, 17, 19, 22, 24, 26, 29],
       students: [
@@ -207,6 +212,23 @@ export default {
         },
       ],
     };
+  },
+  computed: {
+    teacherName() {
+      if (!this.tenantStore.isKindergarten) return "Normatova Ruxshona";
+      return this.classesList.find((c) => c.name === this.selectedClass)?.teacherName || "—";
+    },
+    classesList: ({ tenantStore }) => getScheduleClasses(tenantStore.businessType),
+    subjectsList: ({ tenantStore }) => getSubjects(tenantStore.businessType),
+  },
+  watch: {
+    "tenantStore.businessType": {
+      immediate: true,
+      handler() {
+        this.selectedClass = this.classesList[0].name;
+        this.selectedSubject = this.subjectsList[0].name;
+      },
+    },
   },
   methods: {
     getGradeBadgeClass(grade) {

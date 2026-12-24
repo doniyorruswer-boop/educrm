@@ -31,7 +31,9 @@
             class="border-b border-gray-100 dark:border-gray-700 text-gray-400 font-bold uppercase tracking-wider text-xs"
           >
             <th class="py-2.5 px-3">O'quvchi</th>
-            <th class="py-2.5 px-3">Sinf / Guruh</th>
+            <th class="py-2.5 px-3">
+              {{ tenantStore.isKindergarten ? tenantStore.classLabel : "Sinf / Guruh" }}
+            </th>
             <th class="py-2.5 px-3">Oy</th>
             <th class="py-2.5 px-3 text-right">Summa</th>
             <th class="py-2.5 px-3 text-center">Holati</th>
@@ -70,7 +72,7 @@
 
             <!-- Class / Group -->
             <td class="py-3 px-3 text-gray-700 dark:text-gray-200 font-semibold text-sm">
-              {{ p.className || "Asosiy sinf" }}
+              {{ p.className || "—" }}
             </td>
 
             <!-- Month -->
@@ -116,6 +118,7 @@
 import { Icon } from "@iconify/vue";
 
 import { formatUZS } from "@/helper/formatters";
+import { useTenantStore } from "@/store/tenant";
 
 export default {
   name: "RecentPaymentsWidget",
@@ -125,6 +128,9 @@ export default {
       type: Array,
       default: () => [],
     },
+  },
+  setup() {
+    return { tenantStore: useTenantStore() };
   },
   computed: {
     list() {

@@ -13,8 +13,10 @@
           @change="$emit('toggle-select-all')"
         />
         <span
-          >Barcha o'quvchilarni tanlash ({{ selectedStudentIds.length }} /
-          {{ totalStudents }})</span
+          >Barcha {{ tenantStore.studentLabel.toLowerCase() }}larni tanlash ({{
+            selectedStudentIds.length
+          }}
+          / {{ totalStudents }})</span
         >
       </div>
       <div class="flex items-center gap-2">
@@ -24,7 +26,7 @@
           class="px-3.5 py-1.5 bg-white dark:bg-gray-800 border rounded-lg font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 disabled:opacity-50 text-sm cursor-pointer"
           @click="$emit('bulk-action', 'transfer')"
         >
-          Boshqa sinfga ko'chirish
+          Boshqa {{ tenantStore.classLabel.toLowerCase() }}ga ko'chirish
         </button>
         <button
           type="button"
@@ -47,8 +49,8 @@
       index-label="#"
       :per-page="perPage"
       :pagination="false"
-      item-label="o'quvchi"
-      empty-text="Filtr bo'yicha hech qanday o'quvchi topilmadi."
+      :item-label="tenantStore.studentLabel.toLowerCase()"
+      :empty-text="`Filtr bo'yicha hech qanday ${tenantStore.studentLabel.toLowerCase()} topilmadi.`"
       empty-description="Iltimos, filtrlarni o'zgartiring yoki tozalash tugmasini bosing."
       row-class="cursor-pointer group hover:bg-primary/[0.03]"
       @row-select="(key) => $emit('toggle-select', key)"
@@ -143,7 +145,7 @@
       :model-value="currentPage"
       :total-items="totalStudents"
       :per-page="perPage"
-      item-label="o'quvchi"
+      :item-label="tenantStore.studentLabel.toLowerCase()"
       @update:model-value="$emit('update:currentPage', $event)"
     />
   </div>
@@ -154,6 +156,7 @@ import { Icon } from "@iconify/vue";
 
 import AppPagination from "@/components/common/AppPagination.vue";
 import AppTable from "@/components/common/AppTable.vue";
+import { useTenantStore } from "@/store/tenant";
 
 export default {
   name: "SchoolClassStudentsTable",
@@ -199,31 +202,32 @@ export default {
     "update:currentPage",
     "bulk-action",
   ],
-  data() {
-    return {
-      tableColumns: [
+  setup() {
+    return { tenantStore: useTenantStore() };
+  },
+  computed: {
+    tableColumns() {
+      return [
         { key: "fullName", label: "FISH", thClass: "py-3.5 px-4 min-w-[210px]" },
         { key: "passport", label: "PASPORT / GUVOHNOMA", thClass: "py-3.5 px-4 min-w-[180px]" },
         { key: "birthDate", label: "TUG'ILGAN SANA", thClass: "py-3.5 px-4 min-w-[140px]" },
         { key: "parentName", label: "OTA-ONA / VASIY", thClass: "py-3.5 px-4 min-w-[180px]" },
         {
           key: "className",
-          label: "SINF",
+          label: this.tenantStore.classLabel.toUpperCase(),
           align: "center",
           thClass: "py-3.5 px-4 text-center min-w-[110px]",
         },
         {
           key: "classType",
-          label: "SINF TURI",
+          label: `${this.tenantStore.classLabel.toUpperCase()} TURI`,
           align: "center",
           thClass: "py-3.5 px-4 text-center min-w-[130px]",
         },
         { key: "shift", label: "SMENA", thClass: "py-3.5 px-4 min-w-[150px]" },
         { key: "orderNumber", label: "QABUL BUYRUG'I", thClass: "py-3.5 px-4 min-w-[180px]" },
-      ],
-    };
-  },
-  computed: {
+      ];
+    },
     isAllSelected() {
       return this.totalStudents > 0 && this.selectedStudentIds.length === this.totalStudents;
     },

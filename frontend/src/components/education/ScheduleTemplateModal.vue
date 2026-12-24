@@ -17,11 +17,11 @@
           <div
             class="w-11 h-9 rounded-xl flex items-center justify-center font-bold text-white text-sm shadow-xs shrink-0 select-none tracking-tight bg-primary"
           >
-            {{ targetClass.name }}
+            {{ targetClass.badge || targetClass.name }}
           </div>
           <div>
             <div class="font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
-              <span>{{ targetClass.name }} sinf</span>
+              <span>{{ tenantStore.classTitle(targetClass.name) }}</span>
               <span class="text-xs font-medium text-gray-500 dark:text-gray-400">
                 ({{ targetClass.stageLabel || targetClass.parallel + "-bosqich" }})
               </span>
@@ -30,12 +30,16 @@
               class="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-3 mt-0.5 flex-wrap"
             >
               <span>
-                <strong class="text-gray-700 dark:text-gray-300">Sinf rahbari:</strong>
+                <strong class="text-gray-700 dark:text-gray-300"
+                  >{{ tenantStore.teacherRoleLabel }}:</strong
+                >
                 {{ targetClass.teacherName || "Belgilanmagan" }}
               </span>
               <span>•</span>
               <span>
-                <strong class="text-gray-700 dark:text-gray-300">O'quvchilar:</strong>
+                <strong class="text-gray-700 dark:text-gray-300"
+                  >{{ tenantStore.studentLabel }}lar:</strong
+                >
                 {{ targetClass.studentsCount || 0 }} / {{ targetClass.capacity || 25 }}
               </span>
             </div>
@@ -169,7 +173,10 @@
           class="text-[11px] text-gray-500 dark:text-gray-400 pt-1 border-t border-gray-200 dark:border-gray-800 flex items-center gap-1.5"
         >
           <Icon icon="solar:info-circle-linear" class="text-xs text-primary shrink-0" />
-          <span>
+          <span v-if="tenantStore.isKindergarten">
+            Mashg'ulotlarni guruh tarbiyachisi guruh xonasida olib boradi.
+          </span>
+          <span v-else>
             Sinf rahbari asosiy fanlarga, ixtisoslashtirilgan fanlar esa mos fan o'qituvchilari va
             xonalariga (IT-Lab, Fizika, Kimyo, Sport) taqsimlanadi.
           </span>
@@ -230,8 +237,9 @@
 <script>
 import { Icon } from "@iconify/vue";
 
-import { applyTemplateToDatedSchedule, SCHEDULE_TEMPLATES } from "@/api/scheduleData";
+import { applyTemplateToDatedSchedule, getScheduleTemplates } from "@/api/scheduleData";
 import AppButton from "@/components/common/AppButton.vue";
+import { useTenantStore } from "@/store/tenant";
 import toast from "@/utils/toast";
 
 export default {
@@ -263,9 +271,11 @@ export default {
     },
   },
   emits: ["update:modelValue", "applied"],
+  setup() {
+    return { tenantStore: useTenantStore() };
+  },
   data() {
     return {
-      templates: SCHEDULE_TEMPLATES,
       selectedTemplateId: "tpl-primary",
       options: {
         overwrite: true,
@@ -274,6 +284,9 @@ export default {
     };
   },
   computed: {
+    templates() {
+      return getScheduleTemplates(this.tenantStore.businessType);
+    },
     isOpen: {
       get() {
         return this.modelValue;
@@ -286,7 +299,7 @@ export default {
       if (this.targetClass?.name) {
         return `${this.targetClass.name} (${this.targetClass.stageLabel || this.targetClass.parallel + "-bosqich"}) uchun tayyor o'quv reja va andoza tanlang`;
       }
-      return "Sinf uchun dars jadvali andozasini tanlang";
+      return `${this.tenantStore.classLabel} uchun dars jadvali andozasini tanlang`;
     },
     selectedTemplate() {
       return this.templates.find((t) => t.id === this.selectedTemplateId) || this.templates[0];
@@ -297,6 +310,10 @@ export default {
       immediate: true,
       handler(cls) {
         if (!cls) return;
+        if (this.tenantStore.isKindergarten) {
+          this.selectedTemplateId = this.templates[0].id;
+          return;
+        }
         const parallelNum = parseInt(cls.parallel, 10) || 1;
         if (parallelNum <= 4) {
           this.selectedTemplateId = "tpl-primary";
@@ -326,7 +343,7 @@ export default {
       });
 
       toast.success(
-        `«${this.targetClass.name}» sinfiga ${this.activeQuarter?.name || "1-Chorak"} uchun «${this.selectedTemplate.name}» shabloni muvaffaqiyatli qo'llandi!`
+        `«${this.targetClass.name}» ${this.tenantStore.classLabel.toLowerCase()}iga ${this.activeQuarter?.name || "1-Chorak"} uchun «${this.selectedTemplate.name}» shabloni muvaffaqiyatli qo'llandi!`
       );
 
       this.$emit("applied", {

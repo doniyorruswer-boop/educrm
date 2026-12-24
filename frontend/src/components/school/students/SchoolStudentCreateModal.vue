@@ -4,7 +4,9 @@ import { reactive, ref, watch } from "vue";
 import AppModal from "@/components/common/AppModal.vue";
 import FormFieldError from "@/components/common/FormFieldError.vue";
 import { formatPhone } from "@/config/app.config";
+import { useTenantStore } from "@/store/tenant";
 
+const tenantStore = useTenantStore();
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   classNamesList: { type: Array, default: () => [] },
@@ -81,7 +83,7 @@ function close() {
 <template>
   <AppModal
     ref="modalRef"
-    title="Yangi o'quvchi qo'shish"
+    :title="`Yangi ${tenantStore.studentLabel.toLowerCase()} qo'shish`"
     width="max-w-xl"
     hide-button
     hide-footer
@@ -96,7 +98,7 @@ function close() {
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div class="sm:col-span-2">
             <label class="block font-bold text-gray-700 dark:text-gray-300 mb-1">
-              O'quvchi F.I.SH <span class="text-rose-500">*</span>
+              {{ tenantStore.studentLabel }} F.I.SH <span class="text-rose-500">*</span>
             </label>
             <input
               v-model="studentForm.fullName"
@@ -114,7 +116,7 @@ function close() {
 
           <div>
             <label class="block font-bold text-gray-700 dark:text-gray-300 mb-1">
-              Sinf <span class="text-rose-500">*</span>
+              {{ tenantStore.classLabel }} <span class="text-rose-500">*</span>
             </label>
             <select
               v-model="studentForm.className"
@@ -130,7 +132,7 @@ function close() {
               v-model="studentForm.stage"
               class="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 outline-none"
             >
-              <option value="O'quvchi">O'quvchi</option>
+              <option value="O'quvchi">{{ tenantStore.studentLabel }}</option>
               <option value="Sinov">Sinov</option>
               <option value="Lid">Lid</option>
             </select>
@@ -187,7 +189,7 @@ function close() {
             <input
               :value="classFees[studentForm.className] || 0"
               readonly
-              title="Narx sinf kursidan olinadi"
+              :title="`Narx ${tenantStore.classLabel.toLowerCase()} kursidan olinadi`"
               type="number"
               class="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 outline-none focus:border-primary transition"
             />

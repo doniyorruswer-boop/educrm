@@ -34,6 +34,25 @@ declare module "@/store/tenant" {
   };
 }
 
+declare module "@/api/schoolClassesData" {
+  export function loadSchoolClasses(
+    businessType?: string
+  ): { id: string; name: string; studentsCount: number }[];
+  export function getStudentsByClass(
+    classId: string,
+    className: string,
+    count: number,
+    businessType?: string
+  ): {
+    id: string;
+    studentId: string;
+    fullName: string;
+    className: string;
+    parentName: string;
+    parentPhone: string;
+  }[];
+}
+
 declare module "@/api/services" {
   import type {
     CreateFieldDefinitionPayload,

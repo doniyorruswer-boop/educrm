@@ -1,11 +1,13 @@
 <script setup>
+import { computed } from "vue";
+
 import Breadcrumb from "@/components/Breadcrumb.vue";
 import AppConfirmModal from "@/components/common/AppConfirmModal.vue";
 import {
   DATE_CHIPS,
   DEBT_OPTIONS,
-  STAGE_OPTIONS,
-  TABLE_COLUMNS,
+  getStageOptions,
+  getTableColumns,
 } from "@/components/school/students/constants";
 import SchoolStudentCreateModal from "@/components/school/students/SchoolStudentCreateModal.vue";
 import SchoolStudentEditModal from "@/components/school/students/SchoolStudentEditModal.vue";
@@ -14,7 +16,11 @@ import SchoolStudentsFilterBar from "@/components/school/students/SchoolStudents
 import SchoolStudentsHeader from "@/components/school/students/SchoolStudentsHeader.vue";
 import SchoolStudentsTable from "@/components/school/students/SchoolStudentsTable.vue";
 import { useSchoolStudents } from "@/composables/useSchoolStudents";
+import { useTenantStore } from "@/store/tenant";
 
+const tenantStore = useTenantStore();
+const stageOptions = computed(() => getStageOptions(tenantStore));
+const tableColumns = computed(() => getTableColumns(tenantStore));
 const {
   selectedStudentIds,
   searchQuery,
@@ -81,7 +87,7 @@ const {
       v-model:custom-date-to="customDateTo"
       :active-date-chip="activeDateChip"
       :class-options="classOptions"
-      :stage-options="STAGE_OPTIONS"
+      :stage-options="stageOptions"
       :debt-options="DEBT_OPTIONS"
       :date-chips="DATE_CHIPS"
       :is-filtered="isFiltered"
@@ -95,7 +101,7 @@ const {
     <!-- 4. Asosiy Jadval (Sub-component) -->
     <SchoolStudentsTable
       v-model:selected-ids="selectedStudentIds"
-      :columns="TABLE_COLUMNS"
+      :columns="tableColumns"
       :rows="pagination.paginatedItems.value"
       :start-item="pagination.startItem.value"
       :end-item="pagination.endItem.value"
@@ -118,7 +124,8 @@ const {
         class="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-gray-900 text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-4 text-xs sm:text-sm animate-scale-up"
       >
         <span
-          >Tanlandi: <b>{{ selectedStudentIds.length }}</b> ta o'quvchi</span
+          >Tanlandi: <b>{{ selectedStudentIds.length }}</b> ta
+          {{ tenantStore.studentLabel.toLowerCase() }}</span
         >
         <button
           type="button"
@@ -160,7 +167,7 @@ const {
 
     <AppConfirmModal
       :model-value="deleteModal.isOpen.value"
-      title="O'quvchini o'chirish"
+      :title="`${tenantStore.studentLabel}ni o'chirish`"
       :message="
         deleteModal.targetItem.value
           ? `${deleteModal.targetItem.value.fullName} ni tizimdan o'chirishni tasdiqlaysizmi?`
@@ -174,7 +181,7 @@ const {
     <AppConfirmModal
       :model-value="bulkDeleteModal.isOpen.value"
       title="Ommaviy o'chirish"
-      :message="`${selectedStudentIds.length} ta tanlangan o'quvchini o'chirishni tasdiqlaysizmi?`"
+      :message="`${selectedStudentIds.length} ta tanlangan ${tenantStore.studentLabel.toLowerCase()}ni o'chirishni tasdiqlaysizmi?`"
       variant="danger"
       @update:model-value="(val) => (bulkDeleteModal.isOpen.value = val)"
       @confirm="executeBulkDelete"

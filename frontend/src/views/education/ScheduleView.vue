@@ -96,7 +96,7 @@
                 class="w-12 h-10 rounded-xl flex items-center justify-center font-bold text-white text-base shadow-xs shrink-0 select-none tracking-tight"
                 :style="{ backgroundColor: cls.color }"
               >
-                {{ cls.name }}
+                {{ cls.badge || cls.name }}
               </div>
 
               <!-- Parallel va Sinf rahbari -->
@@ -104,7 +104,7 @@
                 <div
                   class="text-[11px] text-gray-400 dark:text-gray-400 font-semibold leading-tight"
                 >
-                  {{ cls.parallel }}
+                  {{ cls.badge ? `${cls.name} · ${cls.parallel}` : cls.parallel }}
                 </div>
                 <div class="truncate text-xs font-medium mt-0.5">
                   <span
@@ -115,7 +115,7 @@
                     {{ cls.teacherName }}
                   </span>
                   <span v-else class="text-gray-400 dark:text-gray-400 italic text-[11px]">
-                    Sinf rahbari belgilanmagan
+                    {{ tenantStore.teacherRoleLabel }} belgilanmagan
                   </span>
                 </div>
               </div>
@@ -174,7 +174,11 @@
 
           <!-- Sinf rahbari -->
           <template #cell(teacherName)="{ row }">
-            <AppUserCell v-if="row.teacherName" :name="row.teacherName" subtitle="Sinf rahbari" />
+            <AppUserCell
+              v-if="row.teacherName"
+              :name="row.teacherName"
+              :subtitle="tenantStore.teacherRoleLabel"
+            />
             <span v-else class="text-gray-400 italic text-xs"> Belgilanmagan </span>
           </template>
 
@@ -227,11 +231,12 @@
               {{ group.title }}
             </h3>
             <span class="text-xs text-gray-400 font-medium"
-              >({{ group.classes.length }} ta sinf)</span
+              >({{ group.classes.length }} ta {{ tenantStore.classLabel.toLowerCase() }})</span
             >
           </div>
           <span class="text-xs text-gray-500 font-medium">
-            Jami o'quvchilar: {{ group.classes.reduce((sum, c) => sum + c.studentsCount, 0) }} nafar
+            Jami {{ tenantStore.studentLabel.toLowerCase() }}lar:
+            {{ group.classes.reduce((sum, c) => sum + c.studentsCount, 0) }} nafar
           </span>
         </div>
 
@@ -253,7 +258,9 @@
             >
               {{ c.teacherName || "Raxbar yo'q" }}
             </div>
-            <div class="text-[11px] text-gray-400 mt-0.5">{{ c.studentsCount }} o'quvchi</div>
+            <div class="text-[11px] text-gray-400 mt-0.5">
+              {{ c.studentsCount }} {{ tenantStore.studentLabel.toLowerCase() }}
+            </div>
           </div>
         </div>
       </div>
@@ -376,13 +383,14 @@
 <script>
 import { Icon } from "@iconify/vue";
 
-import { ROOMS_LIST, SCHEDULE_CLASSES, TEACHERS_LIST } from "@/api/scheduleData";
+import { getQuarters, getRooms, getScheduleClasses, getTeachers } from "@/api/scheduleData";
 import Breadcrumb from "@/components/Breadcrumb.vue";
 import AppButton from "@/components/common/AppButton.vue";
 import AppTable from "@/components/common/AppTable.vue";
 import AppUserCell from "@/components/common/AppUserCell.vue";
 import ClassScheduleDetailModal from "@/components/education/ClassScheduleDetailModal.vue";
 import ScheduleTemplateModal from "@/components/education/ScheduleTemplateModal.vue";
+import { useTenantStore } from "@/store/tenant";
 
 export default {
   name: "ScheduleView",
@@ -395,6 +403,9 @@ export default {
     ClassScheduleDetailModal,
     ScheduleTemplateModal,
   },
+  setup() {
+    return { tenantStore: useTenantStore() };
+  },
   data() {
     return {
       displayType: "grid", // 'grid' | 'list'
@@ -402,43 +413,48 @@ export default {
       searchQuery: "",
       selectedStage: "all",
 
-      classesList: SCHEDULE_CLASSES,
-      teachersList: TEACHERS_LIST,
-      roomsList: ROOMS_LIST,
-
       showScheduleModal: false,
       activeClassId: "1-a",
 
       showTemplatesModal: false,
       templateTargetClass: null,
 
-      mainTabs: [
-        { key: "classes", label: "Sinflar bo'yicha" },
-        { key: "levels", label: "Darajalar bo'yicha" },
-        { key: "teachers", label: "O'qituvchilar bo'yicha" },
-        { key: "rooms", label: "Xonalar bo'yicha" },
-      ],
-
-      quarterFilters: [
-        { key: "1", label: "1-CHORAK" },
-        { key: "2", label: "2-CHORAK" },
-        { key: "3", label: "3-CHORAK" },
-        { key: "4", label: "4-CHORAK" },
-        { key: "5", label: "5-CHORAK" },
-      ],
       selectedQuarter: "1",
-
-      tableColumns: [
-        { key: "name", label: "Sinf", sortable: true },
-        { key: "parallel", label: "Daraja", align: "center", sortable: true },
-        { key: "teacherName", label: "Sinf rahbari", sortable: true },
-        { key: "capacityInfo", label: "O'quvchilar soni", align: "center", sortable: false },
-        { key: "lessonsPerWeek", label: "Darslar miqdori", align: "center", sortable: true },
-        { key: "actions", label: "Amallar", align: "right", sortable: false },
-      ],
     };
   },
   computed: {
+    classesList() {
+      return getScheduleClasses(this.tenantStore.businessType);
+    },
+    teachersList() {
+      return getTeachers(this.tenantStore.businessType);
+    },
+    roomsList() {
+      return getRooms(this.tenantStore.businessType);
+    },
+    mainTabs() {
+      return [
+        { key: "classes", label: `${this.tenantStore.classesLabel} bo'yicha` },
+        { key: "levels", label: "Darajalar bo'yicha" },
+        { key: "teachers", label: "O'qituvchilar bo'yicha" },
+        { key: "rooms", label: "Xonalar bo'yicha" },
+      ];
+    },
+    quarterFilters() {
+      return getQuarters(this.tenantStore.businessType).map((q) => ({ key: q.id, label: q.name }));
+    },
+    tableColumns() {
+      const centered = { align: "center", sortable: true };
+      const studentsLabel = `${this.tenantStore.studentLabel}lar soni`;
+      return [
+        { key: "name", label: this.tenantStore.classLabel, sortable: true },
+        { key: "parallel", label: "Daraja", ...centered },
+        { key: "teacherName", label: this.tenantStore.teacherRoleLabel, sortable: true },
+        { key: "capacityInfo", label: studentsLabel, ...centered, sortable: false },
+        { key: "lessonsPerWeek", label: "Darslar miqdori", ...centered },
+        { key: "actions", label: "Amallar", align: "right", sortable: false },
+      ];
+    },
     filteredClasses() {
       return this.classesList.filter((c) => {
         // Search query
@@ -454,6 +470,13 @@ export default {
       });
     },
     levelGroups() {
+      if (this.tenantStore.isKindergarten) {
+        const stages = [...new Set(this.classesList.map((c) => c.stageLabel))];
+        return stages.map((title) => ({
+          title,
+          classes: this.classesList.filter((c) => c.stageLabel === title),
+        }));
+      }
       return [
         {
           title: "Boshlang'ich sinflar (1 - 4 sinf)",
@@ -485,13 +508,13 @@ export default {
       this.showTemplatesModal = true;
     },
     openTeacherSchedule(teacher) {
-      // Find a class this teacher teaches, or default to 1-a
+      // Find a class this teacher teaches, or default to the first one
       const found = this.classesList.find((c) => c.teacherName === teacher.name);
-      this.activeClassId = found ? found.id : "1-a";
+      this.activeClassId = (found || this.classesList[0]).id;
       this.showScheduleModal = true;
     },
     openRoomSchedule() {
-      this.activeClassId = "1-a";
+      this.activeClassId = this.classesList[0].id;
       this.showScheduleModal = true;
     },
     handleScheduleSaved({ classId: _classId } = {}) {

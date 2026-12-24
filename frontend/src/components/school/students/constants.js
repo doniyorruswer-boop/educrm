@@ -8,14 +8,17 @@ export const DATE_CHIPS = [
   { id: "THIS_YEAR", label: "Shu yil" },
 ];
 
-export const STAGE_OPTIONS = STUDENT_STAGES;
+/** Bosqich qiymati serverdagi holatga bog'liq va o'zgarmaydi, faqat yozuvi muassasaga moslanadi. */
+export const stageLabel = (stage, studentLabel) => (stage === "O'quvchi" ? studentLabel : stage);
+export const getStageOptions = ({ studentLabel }) =>
+  STUDENT_STAGES.map(({ value }) => ({ value, label: stageLabel(value, studentLabel) }));
 export const DEBT_OPTIONS = STUDENT_DEBT_OPTIONS;
 
-export const TABLE_COLUMNS = [
-  { key: "fullName", label: "O'quvchi (F.I.SH)", sortable: true },
+export const getTableColumns = ({ studentLabel, classLabel }) => [
+  { key: "fullName", label: `${studentLabel} (F.I.SH)`, sortable: true },
   {
     key: "className",
-    label: "Sinf",
+    label: classLabel,
     align: "center",
     thClass: "py-3.5 px-4 text-center whitespace-nowrap",
   },

@@ -1,4 +1,11 @@
 // Schedule and Education Process Data Source
+import {
+  isKindergarten,
+  KINDERGARTEN_ROOMS,
+  KINDERGARTEN_SUBJECTS,
+  KINDERGARTEN_TEMPLATES,
+} from "@/api/kindergartenData";
+import { loadSchoolClasses } from "@/api/schoolClassesData";
 
 export const SCHEDULE_CLASSES = [
   {
@@ -616,10 +623,85 @@ export const SCHEDULE_TEMPLATES = [
   },
 ];
 
+/** Jadval sahifalarining sinflari. Bog'chada: "Guruhlar" sahifasidagi guruhlar. */
+export function getScheduleClasses(businessType) {
+  if (!isKindergarten(businessType)) return SCHEDULE_CLASSES;
+  return loadSchoolClasses(businessType).map((group, i) => ({
+    ...group,
+    badge: group.name.charAt(0),
+    color: SCHEDULE_CLASSES[i % SCHEDULE_CLASSES.length].color,
+    lessonsPerWeek: KINDERGARTEN_TEMPLATES[0].hoursPerWeek,
+    room: `${group.name} xonasi`,
+  }));
+}
+
+export const getSubjects = (businessType) =>
+  isKindergarten(businessType) ? KINDERGARTEN_SUBJECTS : SUBJECTS_LIST;
+
+export const getScheduleTemplates = (businessType) =>
+  isKindergarten(businessType) ? KINDERGARTEN_TEMPLATES : SCHEDULE_TEMPLATES;
+
+export function getTeachers(businessType) {
+  if (!isKindergarten(businessType)) return TEACHERS_LIST;
+  return getScheduleClasses(businessType).map((group) => ({
+    id: `t-${group.id}`,
+    name: group.teacherName || "Belgilanmagan",
+    subject: `Tarbiyachi — ${group.name}`,
+    phone: "—",
+    room: group.room,
+  }));
+}
+
+export function getRooms(businessType) {
+  if (!isKindergarten(businessType)) return ROOMS_LIST;
+  const groupRooms = getScheduleClasses(businessType).map((group) => ({
+    id: `r-${group.id}`,
+    name: group.room,
+    floor: group.stageLabel,
+    capacity: group.capacity,
+  }));
+  return [...groupRooms, ...KINDERGARTEN_ROOMS];
+}
+
+export const getQuarters = (businessType) =>
+  isKindergarten(businessType)
+    ? SCHOOL_QUARTERS.map((q) => ({ ...q, name: q.name.replace("CHORAK", "DAVR") }))
+    : SCHOOL_QUARTERS;
+
+/** Maktab sinfi yoki bog'cha guruhi: ID lari kesishmaydi. */
+function findScheduleClass(classId) {
+  const byId = (c) => c.id === classId;
+  return (
+    SCHEDULE_CLASSES.find(byId) ||
+    getScheduleClasses("KINDERGARTEN").find(byId) || { id: classId, parallel: "1", name: classId }
+  );
+}
+
+const SCHOOL_SAMPLE_LESSONS = [
+  { subject: "Chizmachilik", teacher: "Normatov Jamshid Normatovich", room: "200-xona" },
+  { subject: "Matematika", teacher: "Karimova Zilola", room: "200-xona" },
+  { subject: "Ona tili", teacher: "Normatova Ruxshona", room: "101-xona" },
+  { subject: "Ingliz tili", teacher: "Aliyeva Dildora", room: "302-xona" },
+  { subject: "Informatika (IT)", teacher: "Saidov Elyor", room: "IT-Lab 1" },
+  { subject: "Jismoniy tarbiya", teacher: "Mamatov Sherzod", room: "Sport zal" },
+  { subject: "Tarbiya", teacher: "Normatova Ruxshona", room: "101-xona" },
+];
+
+const getKindergartenLessons = (group) =>
+  KINDERGARTEN_SUBJECTS.map((s) => ({
+    subject: s.name,
+    teacher: group.teacherName || "",
+    room: group.room,
+  }));
+
+export const getSampleLessons = (cls, businessType) =>
+  isKindergarten(businessType) ? getKindergartenLessons(cls) : SCHOOL_SAMPLE_LESSONS;
+
 // Mock generator for a class timetable
 function generateSampleScheduleForClass(cls) {
   const schedule = {};
-  const isPrimary = parseInt(cls.parallel, 10) <= 4;
+  const isGroup = Boolean(cls.badge);
+  const isPrimary = isGroup || parseInt(cls.parallel, 10) <= 4;
   const days = ["mon", "tue", "wed", "thu", "fri", "sat"];
 
   const subjectsPoolPrimary = [
@@ -648,7 +730,8 @@ function generateSampleScheduleForClass(cls) {
     { subject: "Geografiya", teacher: "Xoliqova Nargiza", room: "215" },
   ];
 
-  const pool = isPrimary ? subjectsPoolPrimary : subjectsPoolMiddle;
+  const schoolPool = isPrimary ? subjectsPoolPrimary : subjectsPoolMiddle;
+  const pool = isGroup ? getKindergartenLessons(cls) : schoolPool;
   const maxLessons = isPrimary ? 5 : 6;
 
   days.forEach((day, dIdx) => {
@@ -700,12 +783,7 @@ export function saveAllClassSchedules(allSchedules) {
 export function getClassSchedule(classId) {
   const all = loadAllClassSchedules();
   if (!all[classId]) {
-    const cls = SCHEDULE_CLASSES.find((c) => c.id === classId) || {
-      id: classId,
-      parallel: "1",
-      name: classId,
-    };
-    all[classId] = generateSampleScheduleForClass(cls);
+    all[classId] = generateSampleScheduleForClass(findScheduleClass(classId));
     saveAllClassSchedules(all);
   }
   return all[classId];
@@ -718,8 +796,7 @@ export function saveClassSchedule(classId, scheduleData) {
 }
 
 export function applyTemplateToClass(classId, _templateId) {
-  const cls = SCHEDULE_CLASSES.find((c) => c.id === classId) || { id: classId, parallel: "1" };
-  const fresh = generateSampleScheduleForClass(cls);
+  const fresh = generateSampleScheduleForClass(findScheduleClass(classId));
   saveClassSchedule(classId, fresh);
   return fresh;
 }
@@ -862,12 +939,10 @@ export function generateWeeksForQuarter(startDateStr, endDateStr) {
 
 // Full dated schedule generator across real quarter weeks
 export function applyTemplateToDatedSchedule(classId, templateId, options = {}) {
-  const cls = SCHEDULE_CLASSES.find((c) => c.id === classId) || {
-    id: classId,
-    name: classId,
-    parallel: "1",
-  };
-  const tpl = SCHEDULE_TEMPLATES.find((t) => t.id === templateId) || SCHEDULE_TEMPLATES[0];
+  const cls = findScheduleClass(classId);
+  const tpl =
+    [...SCHEDULE_TEMPLATES, ...KINDERGARTEN_TEMPLATES].find((t) => t.id === templateId) ||
+    SCHEDULE_TEMPLATES[0];
 
   const quarterId = options.quarterId || "1";
   const quarter = SCHOOL_QUARTERS.find((q) => q.id === quarterId) || SCHOOL_QUARTERS[0];
@@ -894,6 +969,7 @@ export function applyTemplateToDatedSchedule(classId, templateId, options = {}) 
   }
 
   const getSubjectMeta = (subjName) => {
+    if (cls.badge) return { teacher: cls.teacherName || "", room: cls.room };
     let teacher = cls.teacherName || "Normatova Ruxshona";
     let room = "101-xona";
 

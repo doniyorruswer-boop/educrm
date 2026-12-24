@@ -315,7 +315,7 @@
                   @click="menu = false"
                 >
                   <Icon icon="solar:users-group-rounded-linear" class="text-lg text-gray-400" />
-                  <span>O'quvchilar</span>
+                  <span>{{ tenantStore.studentLabel }}lar</span>
                 </RouterLink>
 
                 <RouterLink

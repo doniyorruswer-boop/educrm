@@ -13,7 +13,11 @@
           Yakuniy baholar
         </h1>
         <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-          Choraklik, yillik va yakuniy davlat attestatsiyasi baholari qaydnomasi
+          {{
+            tenantStore.isKindergarten
+              ? "Davrlar va yil yakuni bo'yicha baholar qaydnomasi"
+              : "Choraklik, yillik va yakuniy davlat attestatsiyasi baholari qaydnomasi"
+          }}
         </p>
       </div>
 
@@ -31,17 +35,19 @@
     >
       <div class="flex items-center gap-3 flex-wrap">
         <div class="flex items-center gap-1.5 text-xs">
-          <span class="text-gray-500">Sinf:</span>
+          <span class="text-gray-500">{{ tenantStore.classLabel }}:</span>
           <select
             v-model="selectedClass"
             class="bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg px-3 py-1.5 font-bold text-xs text-gray-800 dark:text-gray-100 focus:outline-hidden focus:ring-1 focus:ring-primary"
           >
-            <option v-for="c in classesList" :key="c.id" :value="c.name">{{ c.name }} sinf</option>
+            <option v-for="c in classesList" :key="c.id" :value="c.name">
+              {{ tenantStore.classTitle(c.name) }}
+            </option>
           </select>
         </div>
 
         <div class="flex items-center gap-1.5 text-xs">
-          <span class="text-gray-500">Fan:</span>
+          <span class="text-gray-500">{{ tenantStore.subjectLabel }}:</span>
           <select
             v-model="selectedSubject"
             class="bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg px-3 py-1.5 font-bold text-xs text-gray-800 dark:text-gray-100 focus:outline-hidden focus:ring-1 focus:ring-primary"
@@ -73,7 +79,7 @@
       :show-index="true"
     >
       <template #cell(fullName)="{ row }">
-        <AppUserCell :name="row.name" subtitle="O'quvchi" />
+        <AppUserCell :name="row.name" :subtitle="tenantStore.studentLabel" />
       </template>
 
       <template #cell(q1)="{ row }">
@@ -113,11 +119,12 @@
 </template>
 
 <script>
-import { SCHEDULE_CLASSES, SUBJECTS_LIST } from "@/api/scheduleData";
+import { getScheduleClasses, getSubjects } from "@/api/scheduleData";
 import Breadcrumb from "@/components/Breadcrumb.vue";
 import AppButton from "@/components/common/AppButton.vue";
 import AppTable from "@/components/common/AppTable.vue";
 import AppUserCell from "@/components/common/AppUserCell.vue";
+import { useTenantStore } from "@/store/tenant";
 
 export default {
   name: "FinalGradesView",
@@ -127,21 +134,14 @@ export default {
     AppButton,
     AppUserCell,
   },
+  setup() {
+    return { tenantStore: useTenantStore() };
+  },
   data() {
     return {
-      classesList: SCHEDULE_CLASSES,
-      subjectsList: SUBJECTS_LIST,
-      selectedClass: "1-A",
-      selectedSubject: "Matematika",
+      selectedClass: "",
+      selectedSubject: "",
       selectedYear: "2025-2026",
-      tableColumns: [
-        { key: "fullName", label: "O'quvchi F.I.SH", sortable: true },
-        { key: "q1", label: "1-Chorak", align: "center", sortable: true },
-        { key: "q2", label: "2-Chorak", align: "center", sortable: true },
-        { key: "q3", label: "3-Chorak", align: "center", sortable: true },
-        { key: "q4", label: "4-Chorak", align: "center", sortable: true },
-        { key: "annual", label: "Yillik baho", align: "center", sortable: true },
-      ],
       studentsFinal: [
         { id: 1, name: "Abdullayev Jasur", q1: 5, q2: 5, q3: 5, q4: "", annual: 5 },
         { id: 2, name: "Baxromova Diyora", q1: 4, q2: 4, q3: 5, q4: "", annual: 4 },
@@ -153,6 +153,29 @@ export default {
         { id: 8, name: "Rustamova Kamola", q1: 5, q2: 5, q3: 5, q4: "", annual: 5 },
       ],
     };
+  },
+  computed: {
+    tableColumns() {
+      return [
+        { key: "fullName", label: `${this.tenantStore.studentLabel} F.I.SH`, sortable: true },
+        { key: "q1", label: `1-${this.tenantStore.periodLabel}`, align: "center", sortable: true },
+        { key: "q2", label: `2-${this.tenantStore.periodLabel}`, align: "center", sortable: true },
+        { key: "q3", label: `3-${this.tenantStore.periodLabel}`, align: "center", sortable: true },
+        { key: "q4", label: `4-${this.tenantStore.periodLabel}`, align: "center", sortable: true },
+        { key: "annual", label: "Yillik baho", align: "center", sortable: true },
+      ];
+    },
+    classesList: ({ tenantStore }) => getScheduleClasses(tenantStore.businessType),
+    subjectsList: ({ tenantStore }) => getSubjects(tenantStore.businessType),
+  },
+  watch: {
+    "tenantStore.businessType": {
+      immediate: true,
+      handler() {
+        this.selectedClass = this.classesList[0].name;
+        this.selectedSubject = this.subjectsList[0].name;
+      },
+    },
   },
   methods: {
     getBadgeClass(grade) {

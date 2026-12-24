@@ -7,8 +7,11 @@ import AppPhoneCell from "@/components/common/AppPhoneCell.vue";
 import AppStatusBadge from "@/components/common/AppStatusBadge.vue";
 import AppTable from "@/components/common/AppTable.vue";
 import AppUserCell from "@/components/common/AppUserCell.vue";
+import { stageLabel } from "@/components/school/students/constants";
 import { useFormatters } from "@/composables/useFormatters";
+import { useTenantStore } from "@/store/tenant";
 
+const tenantStore = useTenantStore();
 defineProps({
   columns: { type: Array, required: true },
   rows: { type: Array, required: true },
@@ -44,7 +47,7 @@ const { formatMoney } = useFormatters();
       :pagination="false"
       :model-value="selectedIds"
       selectable
-      empty-text="O'quvchilar topilmadi"
+      :empty-text="`${tenantStore.studentLabel}lar topilmadi`"
       @update:model-value="(val) => emit('update:selectedIds', val)"
     >
       <!-- F.I.SH -->
@@ -54,7 +57,7 @@ const { formatMoney } = useFormatters();
 
       <!-- Sinf -->
       <template #cell(className)="{ row }">
-        <AppGroupBadge :name="row.className || 'Sinfsiz'" />
+        <AppGroupBadge :name="row.className || `${tenantStore.classLabel}siz`" />
       </template>
 
       <!-- Bosqich -->
@@ -69,7 +72,7 @@ const { formatMoney } = useFormatters();
                 : 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300',
           ]"
         >
-          {{ row.stage }}
+          {{ stageLabel(row.stage, tenantStore.studentLabel) }}
         </span>
       </template>
 

@@ -6,10 +6,11 @@
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div>
         <h3 class="text-base font-bold text-gray-800 dark:text-gray-100">
-          Sinflar / Xonalar to'lganligi
+          {{ tenantStore.classesLabel }} / Xonalar to'lganligi
         </h3>
         <p class="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-          Sinflar va auditoriyalar to'lganlik darajasi hamda bo'sh o'rinlar hisobi
+          {{ tenantStore.classesLabel }} va auditoriyalar to'lganlik darajasi hamda bo'sh o'rinlar
+          hisobi
         </p>
       </div>
 
@@ -19,7 +20,7 @@
           class="px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-600/60"
         >
           <span class="text-xs text-gray-500 dark:text-gray-400 block font-medium"
-            >Jami o'quvchilar</span
+            >Jami {{ tenantStore.studentLabel.toLowerCase() }}lar</span
           >
           <span class="font-bold text-gray-800 dark:text-gray-100 text-sm sm:text-base"
             >{{ totalStudents }} ta</span
@@ -29,7 +30,7 @@
           class="px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-600/60"
         >
           <span class="text-xs text-gray-500 dark:text-gray-400 block font-medium"
-            >Sinflar sig'imi</span
+            >{{ tenantStore.classesLabel }} sig'imi</span
           >
           <span class="font-bold text-gray-800 dark:text-gray-100 text-sm sm:text-base"
             >{{ totalStudents }}/{{ totalCapacity }}</span
@@ -105,6 +106,8 @@
 </template>
 
 <script>
+import { useTenantStore } from "@/store/tenant";
+
 export default {
   name: "ClassOccupancyWidget",
   props: {
@@ -116,6 +119,9 @@ export default {
       type: Object,
       default: () => null,
     },
+  },
+  setup() {
+    return { tenantStore: useTenantStore() };
   },
   computed: {
     totalStudents() {

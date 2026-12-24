@@ -3,7 +3,9 @@ import { Icon } from "@iconify/vue";
 
 import AppDateRangePicker from "@/components/common/AppDateRangePicker.vue";
 import AppFilterDropdown from "@/components/common/AppFilterDropdown.vue";
+import { useTenantStore } from "@/store/tenant";
 
+const tenantStore = useTenantStore();
 defineProps({
   searchQuery: { type: String, default: "" },
   selectedClass: { type: String, default: "ALL" },
@@ -94,8 +96,8 @@ const emit = defineEmits([
         <AppFilterDropdown
           :model-value="selectedClass"
           :options="classOptions"
-          label="Sinf"
-          all-label="Barcha sinflar"
+          :label="tenantStore.classLabel"
+          :all-label="`Barcha ${tenantStore.classesLabel.toLowerCase()}`"
           all-value="ALL"
           icon="solar:users-group-rounded-bold"
           min-width="min-w-[190px]"

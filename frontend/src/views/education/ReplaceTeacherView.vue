@@ -75,6 +75,7 @@
 <script>
 import { Icon } from "@iconify/vue";
 
+import { KINDERGARTEN_SUBSTITUTIONS } from "@/api/kindergartenData";
 import Breadcrumb from "@/components/Breadcrumb.vue";
 import AppButton from "@/components/common/AppButton.vue";
 import AppDateCell from "@/components/common/AppDateCell.vue";
@@ -82,6 +83,43 @@ import AppGroupBadge from "@/components/common/AppGroupBadge.vue";
 import AppStatusBadge from "@/components/common/AppStatusBadge.vue";
 import AppTable from "@/components/common/AppTable.vue";
 import AppUserCell from "@/components/common/AppUserCell.vue";
+import { useTenantStore } from "@/store/tenant";
+
+const SCHOOL_SUBSTITUTIONS = [
+  {
+    id: 1,
+    date: "2026-03-10",
+    className: "1-A",
+    period: "2-dars",
+    subject: "Matematika",
+    originalTeacher: "Normatova Ruxshona",
+    substituteTeacher: "Karimova Zilola",
+    reason: "Xizmat safari",
+    status: "Faol",
+  },
+  {
+    id: 2,
+    date: "2026-03-09",
+    className: "3-A",
+    period: "3-dars",
+    subject: "Ingliz tili",
+    originalTeacher: "Aliyeva Dildora",
+    substituteTeacher: "Saidov Elyor",
+    reason: "Salomatligi tufayli",
+    status: "Tasdiqlangan",
+  },
+  {
+    id: 3,
+    date: "2026-03-08",
+    className: "5-B",
+    period: "1-dars",
+    subject: "Biologiya",
+    originalTeacher: "Qodirova Shahnoza",
+    substituteTeacher: "Sobirova Gulnora",
+    reason: "Malaka oshirish",
+    status: "Bajarildi",
+  },
+];
 
 export default {
   name: "ReplaceTeacherView",
@@ -95,56 +133,31 @@ export default {
     AppUserCell,
     AppStatusBadge,
   },
+  setup() {
+    return { tenantStore: useTenantStore() };
+  },
   data() {
     return {
       showAddModal: false,
-      tableColumns: [
+    };
+  },
+  computed: {
+    tableColumns() {
+      return [
         { key: "date", label: "Sana", sortable: true },
-        { key: "className", label: "Sinf", align: "center", sortable: true },
+        { key: "className", label: this.tenantStore.classLabel, align: "center", sortable: true },
         { key: "period", label: "Dars", align: "center", sortable: true },
-        { key: "subject", label: "Fan", sortable: true },
+        { key: "subject", label: this.tenantStore.subjectLabel, sortable: true },
         { key: "originalTeacher", label: "Asosiy o'qituvchi", sortable: true },
         { key: "substituteTeacher", label: "O'rnini bosuvchi", sortable: true },
         { key: "reason", label: "Sababi", sortable: false },
         { key: "status", label: "Holat", align: "center", sortable: true },
         { key: "actions", label: "Amallar", align: "right", sortable: false },
-      ],
-      substitutions: [
-        {
-          id: 1,
-          date: "2026-03-10",
-          className: "1-A",
-          period: "2-dars",
-          subject: "Matematika",
-          originalTeacher: "Normatova Ruxshona",
-          substituteTeacher: "Karimova Zilola",
-          reason: "Xizmat safari",
-          status: "Faol",
-        },
-        {
-          id: 2,
-          date: "2026-03-09",
-          className: "3-A",
-          period: "3-dars",
-          subject: "Ingliz tili",
-          originalTeacher: "Aliyeva Dildora",
-          substituteTeacher: "Saidov Elyor",
-          reason: "Salomatligi tufayli",
-          status: "Tasdiqlangan",
-        },
-        {
-          id: 3,
-          date: "2026-03-08",
-          className: "5-B",
-          period: "1-dars",
-          subject: "Biologiya",
-          originalTeacher: "Qodirova Shahnoza",
-          substituteTeacher: "Sobirova Gulnora",
-          reason: "Malaka oshirish",
-          status: "Bajarildi",
-        },
-      ],
-    };
+      ];
+    },
+    substitutions() {
+      return this.tenantStore.isKindergarten ? KINDERGARTEN_SUBSTITUTIONS : SCHOOL_SUBSTITUTIONS;
+    },
   },
 };
 </script>

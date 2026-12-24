@@ -139,6 +139,17 @@ Yulduzcha faqat ko'rinish edi: bo'sh ism va telefon ham saqlanardi, kursi yo'q l
 - Vazifa turi bazada saqlanadi: `Task.type` (`TaskType`: TASK, EXAM, MASTERCLASS, PAYMENT; odatda TASK). Boshqa kompyuter yoki serverda kodni yangilagandan keyin `npm run prisma:push` kerak, aks holda vazifalar ochilmaydi.
 - Tekshiruv: `e2e/lead-forms.spec.js` 18/18 (16 tasi eski kodda yiqilgan), hamma E2E 96/96, backend 164/164.
 
+### Bog'chada maktab ma'lumoti (2026-12-24)
+
+Darajalar, ota-onalar, chetlatilganlar, jadval va baholar sahifalari tashkilot turiga qaramay bitta maktab namunasini ko'rsatardi, shuning uchun bog'chada 5-A sinf va Fizika fani chiqardi.
+
+- Bog'cha namunasi `src/api/kindergartenData.ts` da. Guruh va bolalar "Guruhlar" sahifasidagi ro'yxatdan olinadi, shuning uchun hamma sahifada bir xil.
+- Yozuvlar tashkilot turiga moslanadi: Sinf/Guruh, O'quvchi/Tarbiyalanuvchi, Fan/Mashg'ulot, Chorak/Davr (`store/tenant.js`).
+- Bog'cha yozuvlari brauzerda `_KINDERGARTEN` qo'shimchali kalitda saqlanadi, maktabniki o'z joyida qoladi.
+- "Baholar jurnali" va "Yakuniy baholar" bog'cha menyusida qoladi (egasi qarori, 2026-12-24).
+- Bu hali ham namuna ma'lumot, serverga ulanmagan (7-bo'lim, 7-band).
+- Tekshiruv: `e2e/kindergarten.spec.js` 25/25, hamma E2E 121/121.
+
 ### Ochiq
 
 | №   | Kamchilik                                                                                              | Joyi                    |
@@ -146,6 +157,7 @@ Yulduzcha faqat ko'rinish edi: bo'sh ism va telefon ham saqlanardi, kursi yo'q l
 | 23  | Doskada qo'lda ochilgan ustunga lid saqlanmaydi: server bunday holatni bilmaydi                        | `LeadsKanban.vue`       |
 | 24  | Lid o'chirilganda tanlangan sabab saqlanmaydi. Bazada `lostReason` bor, API uni qabul qilmaydi         | `leads.service.ts`      |
 | 25  | Yuqorida har qanday rol uchun "Administrator" yozilgan                                                 | `Header.vue`            |
+| 27  | O'quv markazida ham o'sha sahifalarda maktab sinflari chiqadi                                          | `levelGroupsData.js` va boshqalar |
 | 26  | Maktab o'quvchilari jadvalida holat inglizcha: `active`                                                | `SchoolStudentsTable.vue` |
 
 ### Tuzatildi (19)

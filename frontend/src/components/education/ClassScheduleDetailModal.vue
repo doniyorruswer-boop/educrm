@@ -24,7 +24,7 @@
               class="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-white text-lg shadow-sm shrink-0"
               :style="{ backgroundColor: currentClass?.color || '#3b82f6' }"
             >
-              {{ currentClass?.name || "Sinf" }}
+              {{ currentClass?.badge || currentClass?.name || tenantStore.classLabel }}
             </div>
             <div>
               <div class="flex items-center gap-2 flex-wrap">
@@ -39,14 +39,14 @@
               </div>
               <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5 flex items-center gap-2">
                 <span>
-                  Sinf rahbari:
+                  {{ tenantStore.teacherRoleLabel }}:
                   <strong class="text-gray-700 dark:text-gray-200 font-semibold">
                     {{ currentClass?.teacherName || "Belgilanmagan" }}
                   </strong>
                 </span>
                 <span>•</span>
                 <span>
-                  O'quvchilar:
+                  {{ tenantStore.studentLabel }}lar:
                   <strong class="text-gray-700 dark:text-gray-200 font-semibold">
                     {{ currentClass?.studentsCount || 0 }} / {{ currentClass?.capacity || 25 }}
                   </strong>
@@ -59,7 +59,7 @@
           <div class="flex items-center gap-2 flex-wrap">
             <!-- Select other class quickly -->
             <div class="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 mr-2">
-              <span>Sinf:</span>
+              <span>{{ tenantStore.classLabel }}:</span>
               <select
                 v-model="selectedClassId"
                 class="bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-gray-800 dark:text-gray-200 focus:outline-hidden focus:ring-1 focus:ring-primary"
@@ -322,14 +322,15 @@ import { Icon } from "@iconify/vue";
 import {
   BELL_PERIODS,
   getClassSchedule,
-  ROOMS_LIST,
+  getRooms,
+  getScheduleClasses,
+  getSubjects,
+  getTeachers,
   saveClassSchedule,
-  SCHEDULE_CLASSES,
-  SUBJECTS_LIST,
-  TEACHERS_LIST,
   WEEKDAYS,
 } from "@/api/scheduleData";
 import AppButton from "@/components/common/AppButton.vue";
+import { useTenantStore } from "@/store/tenant";
 
 export default {
   name: "ClassScheduleDetailModal",
@@ -348,16 +349,15 @@ export default {
     },
   },
   emits: ["update:modelValue", "saved"],
+  setup() {
+    return { tenantStore: useTenantStore() };
+  },
   data() {
     return {
       selectedClassId: this.classId,
       schedule: {},
-      allClasses: SCHEDULE_CLASSES,
       bellPeriods: BELL_PERIODS,
       weekdays: WEEKDAYS,
-      subjectsList: SUBJECTS_LIST,
-      teachersList: TEACHERS_LIST,
-      roomsList: ROOMS_LIST,
 
       editingSlot: null,
       editForm: {
@@ -368,6 +368,18 @@ export default {
     };
   },
   computed: {
+    allClasses() {
+      return getScheduleClasses(this.tenantStore.businessType);
+    },
+    subjectsList() {
+      return getSubjects(this.tenantStore.businessType);
+    },
+    teachersList() {
+      return getTeachers(this.tenantStore.businessType);
+    },
+    roomsList() {
+      return getRooms(this.tenantStore.businessType);
+    },
     currentClass() {
       return this.allClasses.find((c) => c.id === this.selectedClassId) || this.allClasses[0];
     },

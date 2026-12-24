@@ -10,7 +10,8 @@
           <span>Bugungi Dars va Mashg'ulotlar Jadvali</span>
         </h3>
         <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-          Auditoriyalar, sinflar va o'qituvchilar bo'yicha bugungi darslar taqvimi
+          Auditoriyalar, {{ tenantStore.classesLabel.toLowerCase() }} va o'qituvchilar bo'yicha
+          bugungi darslar taqvimi
         </p>
       </div>
 
@@ -74,6 +75,8 @@
 <script>
 import { Icon } from "@iconify/vue";
 
+import { useTenantStore } from "@/store/tenant";
+
 export default {
   name: "TodayScheduleWidget",
   components: {
@@ -84,6 +87,9 @@ export default {
       type: Array,
       default: () => [],
     },
+  },
+  setup() {
+    return { tenantStore: useTenantStore() };
   },
   methods: {
     formatTime(dt) {
