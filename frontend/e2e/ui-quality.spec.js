@@ -70,6 +70,87 @@ test.describe('Xato va ko\'rinish', () => {
     });
   }
 
+  test('vazifa: Saqlash ikki marta bosilsa bitta vazifa yaratiladi', async ({ page }) => {
+    await open(page, '/calendar');
+    let created = 0;
+    await page.route('**/api/crm/tasks', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      created += 1;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      return route.fulfill({
+        status: 201,
+        headers: CORS,
+        contentType: 'application/json',
+        body: JSON.stringify({ ...TASK, id: `t${created + 1}`, title: "Yig'ilish" }),
+      });
+    });
+    await page.getByRole('button', { name: 'Yangi Topshiriq / Tadbir' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByPlaceholder(/Masalan: Yangi guruh/).fill("Yig'ilish");
+    await dialog.getByRole('button', { name: 'Saqlash', exact: true }).dblclick();
+    await expect(dialog).toHaveCount(0);
+    expect(created).toBe(1);
+  });
+
+  test("vazifa: nomi yoki sanasi bo'sh bo'lsa saqlanmaydi, sababi maydon tagida chiqadi", async ({ page }) => {
+    const writes = [];
+    page.on('request', (request) => request.method() === 'POST' && writes.push(request.url()));
+    await open(page, '/calendar');
+    await page.getByRole('button', { name: 'Yangi Topshiriq / Tadbir' }).click();
+    const dialog = page.getByRole('dialog');
+    const save = dialog.getByRole('button', { name: 'Saqlash', exact: true });
+    await dialog.getByTitle('Tozalash').click();
+    await save.click();
+    await expect(dialog.getByText("«Topshiriq / Tadbir nomi» to'ldirilishi shart")).toBeVisible();
+    await expect(dialog.getByText("«Sana» to'ldirilishi shart")).toBeVisible();
+    expect(writes).toHaveLength(0);
+
+    await dialog.getByRole('button', { name: 'Bekor qilish' }).click();
+    await page.getByRole('button', { name: 'Yangi Topshiriq / Tadbir' }).click();
+    await expect(dialog.getByText("to'ldirilishi shart")).toHaveCount(0);
+  });
+
+  test('vazifa: tanlangan turi serverga ketadi, serverdagi turi oynada chiqadi', async ({ page }) => {
+    const writes = [];
+    await open(page, '/calendar');
+    await page.route(/\/api\/crm\/tasks/, (route) => {
+      const request = route.request();
+      const task = { ...TASK, type: 'EXAM', description: 'Eski izoh' };
+      if (request.method() === 'OPTIONS') return route.fallback();
+      const body = request.method() === 'GET' ? [task] : { ...task, ...request.postDataJSON() };
+      if (request.method() !== 'GET') writes.push(request.postDataJSON());
+      return route.fulfill({ headers: CORS, contentType: 'application/json', body: JSON.stringify(body) });
+    });
+    await page.reload();
+    await page.getByTitle('Tahrirlash').first().click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('Imtihon / Test').click();
+    await page.getByText("To'lov muddati", { exact: true }).last().click();
+    await dialog.getByPlaceholder('Tadbir haqida batafsil...').fill('');
+    await dialog.getByRole('button', { name: 'Saqlash', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole('button', { name: 'Yangi Topshiriq / Tadbir' }).click();
+    await dialog.getByPlaceholder(/Yangi guruh ochilishi/).fill("Yig'ilish");
+    await dialog.getByRole('button', { name: 'Saqlash', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(writes).toEqual([
+      expect.objectContaining({ title: 'Hisobot', type: 'PAYMENT', description: '' }),
+      expect.objectContaining({ title: "Yig'ilish", type: 'TASK' }),
+    ]);
+  });
+
+  test('vazifa: "Yangi" tugmasi tahrirlangan eski vazifani emas, bo\'sh oynani ochadi', async ({ page }) => {
+    await open(page, '/calendar');
+    await page.getByTitle('Tahrirlash').first().click();
+    const dialog = page.getByRole('dialog');
+    const title = dialog.getByPlaceholder(/Yangi guruh ochilishi/);
+    await expect(title).toHaveValue('Hisobot');
+    await dialog.getByRole('button', { name: 'Bekor qilish' }).click();
+    await page.getByRole('button', { name: 'Yangi Topshiriq / Tadbir' }).click();
+    await expect(title).toHaveValue('');
+    await expect(dialog.getByRole('heading')).toHaveText('Yangi Topshiriq / Tadbir');
+  });
+
   test("vazifa saqlanmasa, xato chiqadi va oyna ochiq qoladi", async ({ page }) => {
     await open(page, '/calendar', { fail: ['POST /crm/tasks'] });
     await page.getByRole('button', { name: 'Yangi Topshiriq / Tadbir' }).click();

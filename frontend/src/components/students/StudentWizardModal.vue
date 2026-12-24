@@ -106,6 +106,7 @@
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <FormInput
                   v-model="form.lastName"
+                  :error="errors.lastName"
                   label="Familiyasi"
                   required
                   placeholder="Familiyasini kiriting"
@@ -113,6 +114,7 @@
                 />
                 <FormInput
                   v-model="form.firstName"
+                  :error="errors.firstName"
                   label="Ismi"
                   required
                   placeholder="Ismini kiriting"
@@ -131,6 +133,7 @@
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <FormDatePicker
                   v-model="form.birthDate"
+                  :error="errors.birthDate"
                   label="Tug'ilgan sana"
                   placeholder="Sanani tanlang"
                   required
@@ -202,6 +205,7 @@
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <FormInput
                   v-model="form.phone"
+                  :error="errors.phone"
                   :label="isKindergarten ? 'Bog\'lanish telefoni' : 'Shaxsiy telefon raqami'"
                   required
                   placeholder="+998 90 123 45 67"
@@ -229,6 +233,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <FormInput
                     v-model="form.parentName"
+                    :error="errors.parentName"
                     label="Ota-onasi F.I.Sh"
                     required
                     placeholder="To'liq F.I.Sh kiriting"
@@ -251,6 +256,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <FormInput
                     v-model="form.parentPhone"
+                    :error="errors.parentPhone"
                     label="Ota-onasi telefon raqami"
                     required
                     placeholder="+998 90 123 45 67"
@@ -314,6 +320,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <FormSelect
                     v-model="form.courseId"
+                    :error="errors.courseId"
                     label="Qabul qilinayotgan kurs"
                     required
                     :options="courseOptions"
@@ -455,6 +462,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <FormSelect
                     v-model="form.schoolClass"
+                    :error="errors.schoolClass"
                     label="Qabul sinfi"
                     required
                     :options="schoolClassOptions"
@@ -506,6 +514,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <FormSelect
                     v-model="form.kindergartenGroup"
+                    :error="errors.kindergartenGroup"
                     label="Yosh guruhi"
                     required
                     :options="kindergartenGroupOptions"
@@ -570,6 +579,7 @@
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <FormInput
                   v-model="form.contractNumber"
+                  :error="errors.contractNumber"
                   label="Shartnoma raqami"
                   required
                   icon="solar:document-text-linear"
@@ -605,6 +615,7 @@
                 >
                   <FormCurrencyInput
                     v-model="form.initialPayment"
+                    :error="errors.initialPayment"
                     :label="
                       isSchool
                         ? 'Maktab oylik to\'lovi'
@@ -699,6 +710,7 @@ import { useStudentEnrollment } from "@/composables/useStudentEnrollment";
 import { getPaymentMethodOptions } from "@/config/paymentMethods";
 import { useTenantStore } from "@/store/tenant";
 import toast from "@/utils/toast";
+import { enrollmentStepRules, validateForm } from "@/utils/validators";
 
 /** Har ochilishda yangi forma: avvalgi o'quvchining ma'lumoti keyingisiga o'tib qolmaydi */
 function createEmptyForm() {
@@ -775,6 +787,7 @@ export default {
     return {
       isOpen: false,
       saving: false,
+      showErrors: false,
       currentStep: 1,
       totalSteps: 4,
       tenantStore: useTenantStore(),
@@ -877,6 +890,18 @@ export default {
     currentStepTitle() {
       return this.dynamicSteps[this.currentStep - 1]?.title || "";
     },
+    stepRules() {
+      const { isSchool, isKindergarten } = this;
+      return enrollmentStepRules({
+        isSchool,
+        isKindergarten,
+        enablePayment: this.form.enablePayment,
+      });
+    },
+    errors() {
+      if (!this.showErrors) return {};
+      return validateForm(this.form, this.stepRules[this.currentStep - 1]).errors;
+    },
     isStep1Valid() {
       return Boolean(this.form.firstName && this.form.lastName && this.form.phone);
     },
@@ -959,6 +984,7 @@ export default {
     },
     async open(initialData = null) {
       this.currentStep = 1;
+      this.showErrors = false;
       this.enrollment = useStudentEnrollment();
       this.existingStudent = null;
       this.form = {
@@ -1014,19 +1040,22 @@ export default {
       this.$emit("close");
     },
     goToStep(step) {
-      if (step < 1 || step > 4) return;
+      if (step < 1 || step > this.totalSteps || this.stopAtInvalidStep(step - 1)) return;
+      this.showErrors = false;
       this.currentStep = step;
     },
+    /** Dastlabki `count` qadamdan birida majburiy maydon to'lmagan bo'lsa, o'sha qadamni ochadi */
+    stopAtInvalidStep(count) {
+      const checks = this.stepRules.slice(0, count).map((r) => validateForm(this.form, r));
+      const index = checks.findIndex(({ isValid }) => !isValid);
+      if (index === -1) return false;
+      this.currentStep = index + 1;
+      this.showErrors = true;
+      toast.error(checks[index].firstError);
+      return true;
+    },
     nextStep() {
-      if (this.currentStep === 1) {
-        if (!this.form.firstName.trim() || !this.form.lastName.trim() || !this.form.phone.trim()) {
-          alert("Iltimos, ism, familiya va telefon raqamini to'ldiring!");
-          return;
-        }
-      }
-      if (this.currentStep < 4) {
-        this.currentStep++;
-      }
+      this.goToStep(this.currentStep + 1);
     },
     prevStep() {
       if (this.currentStep > 1) {
@@ -1084,12 +1113,8 @@ export default {
       };
     },
     async submitWizard() {
-      if (this.saving) return;
+      if (this.saving || this.stopAtInvalidStep(this.totalSteps)) return;
       const payment = this.buildPayment();
-      if (payment && !(payment.amount > 0)) {
-        toast.error("To'lov summasini kiriting yoki to'lov belgisini olib tashlang");
-        return;
-      }
       this.saving = true;
       try {
         const student = this.buildStudent();

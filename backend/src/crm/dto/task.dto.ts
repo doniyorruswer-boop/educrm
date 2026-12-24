@@ -1,5 +1,5 @@
 import { IsString, IsNotEmpty, IsOptional, IsEnum, IsDateString } from 'class-validator';
-import { TaskStatus, TaskPriority } from '@prisma/client';
+import { TaskStatus, TaskPriority, TaskType } from '@prisma/client';
 
 export class CreateTaskDto {
   @IsString()
@@ -21,6 +21,10 @@ export class CreateTaskDto {
   @IsEnum(TaskPriority)
   @IsOptional()
   priority?: TaskPriority;
+
+  @IsEnum(TaskType)
+  @IsOptional()
+  type?: TaskType;
 
   @IsString()
   @IsOptional()
@@ -59,6 +63,10 @@ export class UpdateTaskDto {
   @IsEnum(TaskPriority)
   @IsOptional()
   priority?: TaskPriority;
+
+  @IsEnum(TaskType)
+  @IsOptional()
+  type?: TaskType;
 
   @IsString()
   @IsOptional()

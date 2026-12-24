@@ -8,6 +8,7 @@ import { CreateContractDto } from '../src/students/dto/contract.dto';
 import { CreatePaymentDto } from '../src/payments/dto/payment.dto';
 import { MarkAttendanceDto } from '../src/attendance/dto/attendance.dto';
 import { CreateExamDto } from '../src/groups/dto/exam.dto';
+import { CreateLeadDto, UpdateLeadDto } from '../src/leads/dto/lead.dto';
 
 describe('DTO & Mass Assignment Security Validation (Jest)', () => {
   it('1. should pass valid CreateStudentDto', async () => {
@@ -212,5 +213,17 @@ describe('DTO & Mass Assignment Security Validation (Jest)', () => {
     const errors = await validate(instance, { whitelist: true, forbidNonWhitelisted: true });
     expect(errors.length).toBeGreaterThan(0);
     expect(errors.some((e) => e.property === 'organizationId')).toBe(true);
+  });
+
+  it.each([
+    ['CreateLeadDto', CreateLeadDto],
+    ['UpdateLeadDto', UpdateLeadDto],
+  ])('should reject a blank name or phone in %s', async (_name, Dto) => {
+    const errors = await validate(plainToInstance(Dto, { fullName: '   ', phone: '' }) as object);
+    expect(errors.map((e) => e.property).sort()).toEqual(['fullName', 'phone']);
+  });
+
+  it('should let UpdateLeadDto change only the status', async () => {
+    expect(await validate(plainToInstance(UpdateLeadDto, { status: 'CONTACTED' }))).toHaveLength(0);
   });
 });

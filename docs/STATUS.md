@@ -124,6 +124,21 @@ Lokal PostgreSQL va seed ma'lumoti bilan 29 ta sahifa ochildi. Bazada ma'lumot b
 - **21:** lidlar importi faylni serverga yuboradi. Faqat CSV: `.xlsx` uchun yangi kutubxona kerak.
 - **22:** yo'qotilgan lid bo'lsa, doskada "Yo'qotilgan" ustuni chiqadi.
 
+### Lidlar: majburiy maydonlar (2026-12-24)
+
+Yulduzcha faqat ko'rinish edi: bo'sh ism va telefon ham saqlanardi, kursi yo'q lidga birinchi kurs o'zi yozilardi.
+
+- Yangi lid, tahrirlash, mavsum, bosqich va qabul qilish oynalari `src/utils/validators.js` qoidalari bilan tekshiriladi. Xato maydon tagida chiqadi, oyna ochiq qoladi.
+- Kurs va yosh guruhini foydalanuvchi o'zi tanlaydi, kiritilmagan summa o'rniga son yozilmaydi.
+- Server ham bo'sh ism yoki telefonni rad etadi (`lead.dto.ts`).
+- Tahrirlashda sinf tugmasi izohni o'chirmaydi: faqat izoh boshidagi sinf almashadi.
+- "Saqlash" yoki "O'chirish" ikki marta bosilsa ham bitta so'rov ketadi (`AppModal` ga `loading` qo'shildi).
+- Maktab va bog'cha kartasida sinf yoki guruh serverdagi izohdan olinadi. Avval brauzerdagi eski nusxa ustun edi va tahrirlashda serverdagi yangi guruh ustiga yozilardi.
+- Sinfi yoki guruhi yozilmagan lidda "1-sinf" yoki "Kichik guruh" o'rniga "—" turadi.
+- Kalendarda "Saqlash" ikki marta bosilsa ham bitta vazifa yaratiladi, nom va sana tekshiriladi. "Yangi Topshiriq" tugmasi oldin tahrirlangan vazifani ochib, ustiga yozardi, endi bo'sh oyna ochadi.
+- Vazifa turi bazada saqlanadi: `Task.type` (`TaskType`: TASK, EXAM, MASTERCLASS, PAYMENT; odatda TASK). Boshqa kompyuter yoki serverda kodni yangilagandan keyin `npm run prisma:push` kerak, aks holda vazifalar ochilmaydi.
+- Tekshiruv: `e2e/lead-forms.spec.js` 18/18 (16 tasi eski kodda yiqilgan), hamma E2E 96/96, backend 164/164.
+
 ### Ochiq
 
 | №   | Kamchilik                                                                                              | Joyi                    |

@@ -7,16 +7,22 @@
         <p v-if="subtitle" class="text-xs text-gray-400">{{ subtitle }}</p>
       </div>
 
-      <!-- Main Action Button via vmodal -->
+      <AppButton
+        variant="primary"
+        icon="solar:add-circle-bold"
+        icon-class="text-lg"
+        @click="openTaskModal"
+      >
+        Yangi Topshiriq / Tadbir
+      </AppButton>
       <Vmodal
         ref="taskModal"
         :title="isEditing ? 'Topshiriqni Tahrirlash' : 'Yangi Topshiriq / Tadbir'"
         subtitle="Sana, nom va tadbir turini kiriting"
-        btn-text="Yangi Topshiriq / Tadbir"
-        btn-icon="solar:add-circle-bold"
-        btn-color="bg-primary"
+        class="hidden"
         btn-text-submit="Saqlash"
         btn-text-close="Bekor qilish"
+        :loading="saving"
         @submit="saveTaskForm"
       >
         <template #Icon>
@@ -27,6 +33,7 @@
           <div class="space-y-3.5 text-xs text-left">
             <FormInput
               v-model="formData.title"
+              :error="taskErrors.title"
               label="Topshiriq / Tadbir nomi"
               required
               placeholder="Masalan: Yangi guruh ochilishi, IELTS Mock..."
@@ -36,6 +43,7 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <FormDatePicker
                 v-model="formData.date"
+                :error="taskErrors.date"
                 label="Sana"
                 required
                 placeholder="Sanani tanlang"
@@ -162,11 +170,11 @@
                 :key="ev.id"
                 :class="[
                   'text-[10px] px-1.5 py-0.5 rounded font-medium truncate flex items-center gap-1 shadow-2xs',
-                  ev.type === 'exam'
+                  ev.type === 'EXAM'
                     ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'
-                    : ev.type === 'masterclass'
+                    : ev.type === 'MASTERCLASS'
                       ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300'
-                      : ev.type === 'payment'
+                      : ev.type === 'PAYMENT'
                         ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
                         : 'bg-blue-100 text-primary dark:bg-blue-900/30 dark:text-blue-300',
                 ]"
@@ -280,16 +288,19 @@
 import { Icon } from "@iconify/vue";
 
 import { tasksApi } from "@/api/services";
+import AppButton from "@/components/common/AppButton.vue";
 import vmodal from "@/components/common/AppModal.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import FormDatePicker from "@/components/FormDatePicker.vue";
 import FormInput from "@/components/FormInput.vue";
 import FormSelect from "@/components/FormSelect.vue";
+import { taskValidationRules, validateForm } from "@/utils/validators";
 
 export default {
   name: "CalendarBoard",
   components: {
     Icon,
+    AppButton,
     vmodal,
     FormSelect,
     FormInput,
@@ -318,11 +329,13 @@ export default {
       selectedDateStr: null,
       isEditing: false,
       loading: false,
+      saving: false,
+      showErrors: false,
       formData: {
         id: null,
         title: "",
         date: "",
-        type: "task",
+        type: "TASK",
         description: "",
       },
       tasks: [],
@@ -341,14 +354,20 @@ export default {
         "Dekabr",
       ],
       taskTypeOptions: [
-        { value: "task", label: "Topshiriq" },
-        { value: "exam", label: "Imtihon / Test" },
-        { value: "masterclass", label: "Masterclass" },
-        { value: "payment", label: "To'lov muddati" },
+        { value: "TASK", label: "Topshiriq" },
+        { value: "EXAM", label: "Imtihon / Test" },
+        { value: "MASTERCLASS", label: "Masterclass" },
+        { value: "PAYMENT", label: "To'lov muddati" },
       ],
     };
   },
   computed: {
+    taskCheck() {
+      return validateForm(this.formData, taskValidationRules);
+    },
+    taskErrors() {
+      return this.showErrors ? this.taskCheck.errors : {};
+    },
     currentMonthName() {
       return this.monthNames[this.currentMonth];
     },
@@ -445,7 +464,7 @@ export default {
         status: task.status || "PENDING",
         priority: task.priority || "MEDIUM",
         completed: task.status === "COMPLETED",
-        type: task.type || "task",
+        type: task.type || "TASK",
       };
     },
     async fetchTasks() {
@@ -490,13 +509,14 @@ export default {
     },
     openTaskModal() {
       this.isEditing = false;
+      this.showErrors = false;
       const today = new Date();
       const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
       this.formData = {
         id: null,
         title: "",
         date: this.selectedDateStr || todayStr,
-        type: "task",
+        type: "TASK",
         description: "",
       };
       if (this.$refs.taskModal) {
@@ -509,11 +529,12 @@ export default {
     },
     editTask(task) {
       this.isEditing = true;
+      this.showErrors = false;
       this.formData = {
         id: task.id,
         title: task.title,
         date: task.date || "",
-        type: task.type || "task",
+        type: task.type || "TASK",
         description: task.description || "",
       };
       if (this.$refs.taskModal) {
@@ -529,7 +550,6 @@ export default {
           const res = await tasksApi.complete(task.id);
           if (res) {
             const normalized = this.normalizeTask(res);
-            normalized.type = task.type || "task";
             const idx = this.tasks.findIndex((t) => t.id === task.id);
             if (idx !== -1) this.tasks.splice(idx, 1, normalized);
           }
@@ -537,7 +557,6 @@ export default {
           const res = await tasksApi.update(task.id, { status: "PENDING" });
           if (res) {
             const normalized = this.normalizeTask(res);
-            normalized.type = task.type || "task";
             const idx = this.tasks.findIndex((t) => t.id === task.id);
             if (idx !== -1) this.tasks.splice(idx, 1, normalized);
           }
@@ -562,7 +581,12 @@ export default {
       this.editTask(ev);
     },
     async saveTaskForm() {
-      if (!this.formData.title) return;
+      if (this.saving) return;
+      this.showErrors = !this.taskCheck.isValid;
+      if (this.showErrors) {
+        this.$toast.error(this.taskCheck.firstError);
+        return;
+      }
 
       let dueDate = null;
       if (this.formData.date) {
@@ -574,16 +598,18 @@ export default {
         }
       }
 
+      const payload = {
+        title: this.formData.title,
+        description: this.formData.description,
+        dueDate: dueDate || undefined,
+        type: this.formData.type,
+      };
+
+      this.saving = true;
       try {
         if (this.isEditing && this.formData.id) {
-          const payload = {
-            title: this.formData.title,
-            description: this.formData.description || undefined,
-            dueDate: dueDate || undefined,
-          };
           const updated = await tasksApi.update(this.formData.id, payload);
           const normalized = this.normalizeTask(updated);
-          normalized.type = this.formData.type || "task";
           const idx = this.tasks.findIndex((t) => t.id === this.formData.id);
           if (idx !== -1) {
             this.tasks.splice(idx, 1, normalized);
@@ -591,15 +617,8 @@ export default {
             this.tasks.push(normalized);
           }
         } else {
-          const payload = {
-            title: this.formData.title,
-            description: this.formData.description || undefined,
-            dueDate: dueDate || undefined,
-          };
           const created = await tasksApi.create(payload);
-          const normalized = this.normalizeTask(created);
-          normalized.type = this.formData.type || "task";
-          this.tasks.push(normalized);
+          this.tasks.push(this.normalizeTask(created));
         }
 
         if (this.$refs.taskModal) {
@@ -608,6 +627,8 @@ export default {
       } catch (error) {
         console.error("Vazifani saqlashda xatolik:", error);
         this.$toast.error("Vazifa saqlanmadi. Qayta urinib ko'ring");
+      } finally {
+        this.saving = false;
       }
     },
   },

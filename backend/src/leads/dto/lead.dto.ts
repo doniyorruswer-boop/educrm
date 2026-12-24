@@ -1,13 +1,15 @@
-import { IsString, IsNotEmpty, IsOptional, IsEnum, IsNumber, IsArray, Min, Max } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsEnum, IsNumber, IsArray, Matches, Min, Max } from 'class-validator';
 import { LeadStatus } from '@prisma/client';
+
+const NOT_BLANK = /\S/;
 
 export class CreateLeadDto {
   @IsString()
-  @IsNotEmpty()
+  @Matches(NOT_BLANK, { message: "Ism kiritilishi shart" })
   fullName: string;
 
   @IsString()
-  @IsNotEmpty()
+  @Matches(NOT_BLANK, { message: "Telefon raqami kiritilishi shart" })
   phone: string;
 
   @IsString()
@@ -58,10 +60,12 @@ export class CreateLeadDto {
 export class UpdateLeadDto {
   @IsString()
   @IsOptional()
+  @Matches(NOT_BLANK, { message: "Ism kiritilishi shart" })
   fullName?: string;
 
   @IsString()
   @IsOptional()
+  @Matches(NOT_BLANK, { message: "Telefon raqami kiritilishi shart" })
   phone?: string;
 
   @IsString()

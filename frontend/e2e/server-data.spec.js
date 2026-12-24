@@ -222,6 +222,8 @@ test.describe("Serverdagi ma'lumot sahifada ko'rinadi", () => {
     await page.locator('input[placeholder="Bekzod"]:visible').fill('Sinov');
     await page.locator('input[placeholder="Rahimov"]:visible').fill('Odam');
     await page.locator('input[placeholder="+998901234567"]:visible').fill('+998935550011');
+    await page.getByRole('dialog').getByText('Tanlang...').click();
+    await page.getByText('Python', { exact: true }).last().click();
     await page.getByRole('button', { name: 'Saqlash', exact: true }).click();
     await expect(page.getByText('Yangi lid muvaffaqiyatli saqlandi!')).toBeVisible();
     await page.evaluate((key) => localStorage.removeItem(key), LEADS_STORE);

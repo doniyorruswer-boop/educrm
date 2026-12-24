@@ -49,6 +49,13 @@ enum TaskPriority {
   URGENT
 }
 
+enum TaskType {
+  TASK
+  EXAM
+  MASTERCLASS
+  PAYMENT
+}
+
 enum CustomFieldType {
   TEXT
   TEXTAREA
@@ -844,6 +851,7 @@ model Task {
   dueDate        DateTime?
   status         TaskStatus    @default(PENDING)
   priority       TaskPriority  @default(MEDIUM)
+  type           TaskType      @default(TASK)
   completedAt    DateTime?
   deletedAt      DateTime?
   createdAt      DateTime      @default(now())

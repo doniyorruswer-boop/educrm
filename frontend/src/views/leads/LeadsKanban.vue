@@ -699,7 +699,8 @@
       btn-text-submit="Saqlash"
       btn-text-close="Bekor qilish"
       btn-color-submit="bg-primary"
-      @submit="submitAddLead"
+      :loading="saving"
+      @submit="runOnce(submitAddLead)"
     >
       <template #Icon>
         <Icon icon="solar:user-plus-bold" class="text-3xl text-primary mb-2" />
@@ -709,6 +710,7 @@
           <div class="grid grid-cols-2 gap-3">
             <FormInput
               v-model="newLead.firstName"
+              :error="errorOf(newLeadCheck, 'firstName')"
               :label="isKindergarten ? 'Bola ismi' : 'Ism'"
               required
               :placeholder="isKindergarten ? 'Imronbek' : 'Bekzod'"
@@ -716,6 +718,7 @@
             />
             <FormInput
               v-model="newLead.lastName"
+              :error="errorOf(newLeadCheck, 'lastName')"
               label="Familiya"
               required
               placeholder="Rahimov"
@@ -726,6 +729,7 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <FormInput
               v-model="newLead.phone"
+              :error="errorOf(newLeadCheck, 'phone')"
               label="Telefon raqami"
               required
               placeholder="+998901234567"
@@ -773,6 +777,7 @@
           <div v-else-if="isKindergarten" class="grid grid-cols-2 gap-3">
             <FormSelect
               v-model="newLead.target"
+              :error="errorOf(newLeadCheck, 'target')"
               label="Yosh guruhi"
               required
               :options="targetOptions"
@@ -788,6 +793,7 @@
           <div v-else class="grid grid-cols-2 gap-3">
             <FormSelect
               v-model="newLead.target"
+              :error="errorOf(newLeadCheck, 'target')"
               label="Qiziqqan kursi"
               required
               :options="targetOptions"
@@ -851,7 +857,8 @@
       btn-text-submit="O'zgarishlarni Saqlash"
       btn-text-close="Yopish"
       btn-color-submit="bg-primary"
-      @submit="saveLeadDetails"
+      :loading="saving"
+      @submit="runOnce(saveLeadDetails)"
     >
       <template #Icon>
         <Icon icon="solar:pen-new-square-bold" class="text-3xl text-primary mb-2" />
@@ -861,6 +868,7 @@
           <div class="grid grid-cols-2 gap-3">
             <FormInput
               v-model="editForm.firstName"
+              :error="errorOf(editLeadCheck, 'firstName')"
               label="Ismi"
               required
               placeholder="Bekzod"
@@ -877,6 +885,7 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <FormInput
               v-model="editForm.phone"
+              :error="errorOf(editLeadCheck, 'phone')"
               label="Telefon raqami"
               required
               placeholder="+998901234567"
@@ -901,12 +910,11 @@
                 type="button"
                 :class="[
                   'h-10 rounded-md text-sm font-semibold transition flex items-center justify-center cursor-pointer border',
-                  editForm.notes &&
-                  (editForm.notes.includes(`${cNum}-sinf`) || editForm.notes === cNum)
+                  classOf(editForm.notes) === `${cNum}-sinf`
                     ? 'bg-primary text-white border-primary shadow-xs ring-2 ring-primary/30'
                     : 'bg-gray-100 dark:bg-gray-700/60 text-gray-700 dark:text-gray-200 border-gray-200/80 dark:border-gray-600/80 hover:bg-gray-200 dark:hover:bg-gray-600',
                 ]"
-                @click="editForm.notes = `${cNum}-sinf`"
+                @click="pickClass(cNum)"
               >
                 {{ cNum }}
               </button>
@@ -916,6 +924,7 @@
           <div v-else class="grid grid-cols-1 gap-3">
             <FormSelect
               v-model="editForm.courseId"
+              :error="errorOf(editLeadCheck, 'courseId')"
               :label="targetFieldLabel"
               required
               :options="targetOptions"
@@ -970,6 +979,7 @@
         <div class="space-y-3 text-left">
           <FormInput
             v-model="newSeasonName"
+            :error="errorOf(seasonCheck, 'name')"
             label="Mavsum nomi"
             required
             placeholder="Qabul 2027-2028"
@@ -997,6 +1007,7 @@
         <div class="space-y-4 text-left">
           <FormInput
             v-model="columnForm.title"
+            :error="errorOf(columnCheck, 'title')"
             label="Bosqich (Ustun) nomi"
             required
             placeholder="Muzokara / Taklif yuborildi..."
@@ -1122,7 +1133,8 @@
       btn-text-submit="Tasdiqlash va O'chirish"
       btn-text-close="Bekor qilish"
       btn-color-submit="bg-red-600"
-      @submit="executeDeleteLead"
+      :loading="saving"
+      @submit="runOnce(executeDeleteLead)"
     >
       <template #Icon>
         <Icon icon="solar:trash-bin-trash-bold" class="text-3xl text-red-500 mb-2" />
@@ -1178,6 +1190,12 @@ import { useTenantStore } from "@/store/tenant";
 import { isBrowserOnly } from "@/utils/browser-only";
 import { mergeServerLeads } from "@/utils/merge-server-leads";
 import toast from "@/utils/toast";
+import {
+  leadValidationRules,
+  newLeadValidationRules,
+  rules,
+  validateForm,
+} from "@/utils/validators";
 
 const DEFAULT_COURSES = [
   { id: "c-front", name: "Frontend Dasturlash (Vue / React)", price: 900000 },
@@ -1214,6 +1232,7 @@ export default {
   data() {
     return {
       loading: false,
+      saving: false,
       alertMessage: "",
       leadToDelete: null,
       deleteReason: "",
@@ -1245,6 +1264,7 @@ export default {
       dateFrom: "",
       dateTo: "",
       selectedStages: [],
+      showErrors: false,
       importedFile: null,
       isImporting: false,
       selectedLead: null,
@@ -1333,6 +1353,28 @@ export default {
       if (this.isKindergarten) return "Yosh guruhi";
       return "Qiziqqan kursi";
     },
+    // Sinf tugmalarida doim bittasi tanlangan, ro'yxatdan esa foydalanuvchi o'zi tanlaydi
+    defaultTarget() {
+      return this.isSchool ? this.targetOptions[0].value : "";
+    },
+    newLeadCheck() {
+      return validateForm(this.newLead, {
+        ...newLeadValidationRules,
+        ...this.targetRule("target"),
+      });
+    },
+    editLeadCheck() {
+      return validateForm(this.editForm, {
+        ...leadValidationRules,
+        ...this.targetRule("courseId"),
+      });
+    },
+    seasonCheck() {
+      return validateForm({ name: this.newSeasonName }, { name: [rules.required("Mavsum nomi")] });
+    },
+    columnCheck() {
+      return validateForm(this.columnForm, { title: [rules.required("Bosqich nomi")] });
+    },
     searchPlaceholder() {
       return "Ism, telefon raqam bo'yicha qidirish...";
     },
@@ -1412,9 +1454,7 @@ export default {
   },
   mounted() {
     this.fetchData();
-    if (this.targetOptions.length > 0) {
-      this.newLead.target = this.targetOptions[0].value;
-    }
+    this.newLead.target = this.defaultTarget;
     document.addEventListener("click", this.handleDocumentClick);
   },
   unmounted() {
@@ -1423,6 +1463,36 @@ export default {
   methods: {
     formatUZS,
     formatPhone,
+    // Maktabda sinf majburiy emas, qolganlarda kurs yoki guruh yulduzchali
+    targetRule(field) {
+      return this.isSchool ? {} : { [field]: [rules.required(this.targetFieldLabel)] };
+    },
+    errorOf(check, field) {
+      return this.showErrors ? check.errors[field] : "";
+    },
+    canSave(check) {
+      this.showErrors = !check.isValid;
+      if (!check.isValid) toast.error(check.firstError);
+      return check.isValid;
+    },
+    // Javob kelguncha ikkinchi bosish yana so'rov yubormaydi
+    async runOnce(action) {
+      if (this.saving) return;
+      this.saving = true;
+      try {
+        await action();
+      } finally {
+        this.saving = false;
+      }
+    },
+    classOf(notes) {
+      return notes?.match(/\b\d{1,2}-sinf\b/i)?.[0] || "";
+    },
+    // Sinf izoh boshida saqlanadi: faqat o'sha qismi almashadi, yozilgan matn qoladi
+    pickClass(cNum) {
+      const text = this.editForm.notes.replace(/^\d{1,2}-sinf(\.\s*|$)/i, "");
+      this.editForm.notes = `${cNum}-sinf. ${text}`.trim();
+    },
     handleDocumentClick(e) {
       if (!e.target.closest(".season-dropdown-container")) {
         this.showSeasonMenu = false;
@@ -1449,11 +1519,7 @@ export default {
       }
       if (item.notes) {
         const clean = item.notes.replace(/\[type:[^\]]+\]/gi, "").trim();
-        if (clean.includes("sinf")) {
-          const match = clean.match(/\b\d{1,2}-sinf\b/i);
-          if (match) return match[0];
-          return clean.split(".")[0];
-        }
+        if (clean.includes("sinf")) return this.classOf(clean) || clean.split(".")[0];
         if (clean.includes("guruh")) {
           return clean.split(".")[0];
         }
@@ -1461,9 +1527,7 @@ export default {
       if (item.course && typeof item.course === "object") {
         return item.course.name || item.course.title || "—";
       }
-      if (this.isSchool) return "1-sinf";
-      if (this.isKindergarten) return "Kichik guruh";
-      return "Kurs";
+      return this.isCourseCenter ? "Kurs" : "—";
     },
     getSourceBadgeVariant(source) {
       const map = {
@@ -1606,7 +1670,8 @@ export default {
             ...l,
             stage: st,
             status: st,
-            courseName: l.courseName || this.getTargetDisplay(l),
+            // Sinf va guruh serverda izohda turadi, brauzer nusxasidagisi eskirgan bo'lishi mumkin
+            courseName: this.getTargetDisplay(this.isCourseCenter ? l : { ...l, courseName: "" }),
             amount:
               l.amount !== undefined &&
               l.amount !== null &&
@@ -1693,6 +1758,7 @@ export default {
       }
     },
     openAddLeadModal() {
+      this.showErrors = false;
       if (this.$refs.addLeadModal) {
         this.$refs.addLeadModal.isOpen = true;
       }
@@ -1702,6 +1768,7 @@ export default {
       this.openAddLeadModal();
     },
     async submitAddLead() {
+      if (!this.canSave(this.newLeadCheck)) return;
       try {
         const fullName = `${this.newLead.firstName.trim()} ${this.newLead.lastName.trim()}`.trim();
         let notes = this.newLead.notes || "";
@@ -1748,9 +1815,7 @@ export default {
             courseId: apiCourseId,
             source: this.newLead.source,
             status: this.newLead.status || "NEW",
-            amount:
-              Number(this.newLead.amount) ||
-              (this.isSchool ? 3200000 : this.isKindergarten ? 1800000 : undefined),
+            amount: Number(this.newLead.amount) || undefined,
             notes: notes.trim(),
           });
         } catch (apiErr) {
@@ -1761,8 +1826,7 @@ export default {
         const customAmount =
           created && created.amount !== undefined && created.amount !== null
             ? Number(created.amount)
-            : Number(this.newLead.amount) ||
-              (this.isSchool ? 3200000 : this.isKindergarten ? 1800000 : 700000);
+            : Number(this.newLead.amount) || null;
 
         let targetLabel = this.newLead.target;
         if (this.isSchool) {
@@ -1810,7 +1874,7 @@ export default {
           lastName: "",
           phone: "",
           parentName: "",
-          target: this.targetOptions[0]?.value || "",
+          target: this.defaultTarget,
           source: "Veb sayt",
           status: "NEW",
           amount: "",
@@ -1822,6 +1886,7 @@ export default {
       }
     },
     openLeadDetails(lead) {
+      this.showErrors = false;
       this.selectedLead = lead;
       const parts = (lead.fullName || "").trim().split(" ");
       let initialCourseId = lead.courseId;
@@ -1831,11 +1896,9 @@ export default {
             (lead.courseName && lead.courseName.includes(t.value)) ||
             (lead.notes && lead.notes.includes(t.value))
         );
-        initialCourseId = found ? found.value : this.targetOptions[0]?.value;
-      } else if (this.isSchool) {
-        initialCourseId = this.courses[0]?.id || "";
+        initialCourseId = found?.value || "";
       } else {
-        initialCourseId = lead.courseId || lead.course?.id || this.targetOptions[0]?.value;
+        initialCourseId = lead.courseId || lead.course?.id || "";
       }
 
       const cleanNotes = (lead.notes || "")
@@ -1859,7 +1922,7 @@ export default {
       }
     },
     async saveLeadDetails() {
-      if (!this.editForm.id) return;
+      if (!this.editForm.id || !this.canSave(this.editLeadCheck)) return;
       try {
         const currentType = this.tenantStore.businessType || "COURSE_CENTER";
         const fullName =
@@ -1871,7 +1934,7 @@ export default {
           targetLabel = this.editForm.courseId;
           notes = `${targetLabel}. ` + notes;
         } else if (this.isSchool) {
-          targetLabel = this.editForm.notes?.includes("-sinf") ? this.editForm.notes : "1-sinf";
+          targetLabel = this.getTargetDisplay({ notes });
         } else {
           const matched = DEFAULT_COURSES.concat(this.courses || []).find(
             (c) => c.id === this.editForm.courseId
@@ -1995,15 +2058,14 @@ export default {
     // 1. CUSTOM SEASON MODAL HANDLERS
     openSeasonModal() {
       this.newSeasonName = "";
+      this.showErrors = false;
       this.showSeasonMenu = false;
       if (this.$refs.seasonModal) {
         this.$refs.seasonModal.isOpen = true;
       }
     },
     submitNewSeason() {
-      if (!this.newSeasonName || !this.newSeasonName.trim()) {
-        return;
-      }
+      if (!this.canSave(this.seasonCheck)) return;
       const trimmed = this.newSeasonName.trim();
       if (!this.seasonOptions.includes(trimmed)) {
         this.seasonOptions.unshift(trimmed);
@@ -2018,6 +2080,7 @@ export default {
     // 2. CUSTOM COLUMN / STAGE MODAL HANDLERS
     openAddColumnModal() {
       this.editingColumnId = null;
+      this.showErrors = false;
       this.columnForm = {
         title: "",
         badgeColor: "bg-purple-500",
@@ -2029,6 +2092,7 @@ export default {
     openEditColumnModal(col) {
       this.activeColumnMenu = null;
       this.editingColumnId = col.id;
+      this.showErrors = false;
       this.columnForm = {
         title: col.title,
         badgeColor: col.badgeColor || "bg-primary",
@@ -2038,9 +2102,7 @@ export default {
       }
     },
     submitColumnForm() {
-      if (!this.columnForm.title || !this.columnForm.title.trim()) {
-        return;
-      }
+      if (!this.canSave(this.columnCheck)) return;
       const title = this.columnForm.title.trim();
       const badgeColor = this.columnForm.badgeColor;
 

@@ -88,6 +88,13 @@ async function mockServer(page, { failPayments = 0, failStudents = false } = {})
 const wizard = (page) => page.locator('.modal-window');
 const save = (page) => wizard(page).getByRole('button', { name: 'Saqlash va Qabul Qilish' });
 
+const next = (page) => wizard(page).getByRole('button', { name: 'Keyingisi' });
+
+async function pickBirthDate(page) {
+  await wizard(page).getByText('Sanani tanlang').first().click();
+  await page.getByRole('button', { name: 'Bugun', exact: true }).click();
+}
+
 async function fillWizard(page, { firstName = 'Dilnoza', lastName = 'Saidova', phone, openIt = true }) {
   if (openIt) {
     await page.goto('/students');
@@ -96,7 +103,12 @@ async function fillWizard(page, { firstName = 'Dilnoza', lastName = 'Saidova', p
   await wizard(page).getByPlaceholder('Familiyasini kiriting').fill(lastName);
   await wizard(page).getByPlaceholder('Ismini kiriting', { exact: true }).fill(firstName);
   await wizard(page).getByPlaceholder('+998 90 123 45 67').first().fill(phone);
-  for (let i = 0; i < 3; i++) await wizard(page).getByRole('button', { name: 'Keyingisi' }).click();
+  await pickBirthDate(page);
+  await next(page).click();
+  await wizard(page).getByText('Tanlang...').first().click();
+  await page.getByText('Python', { exact: true }).last().click();
+  await next(page).click();
+  await next(page).click();
 }
 
 test.describe("O'quvchi qabul qilish: to'lov yo'qolmaydi", () => {
@@ -170,7 +182,8 @@ test.describe("O'quvchi qabul qilish: to'lov yo'qolmaydi", () => {
     await page.goto('/leads');
     const card = page.locator('[draggable="true"]', { hasText: 'Ali Valiyev' });
     await card.getByRole('button', { name: /Qabul|O'quvchi/ }).click();
-    for (let i = 0; i < 3; i++) await wizard(page).getByRole('button', { name: 'Keyingisi' }).click();
+    await pickBirthDate(page);
+    for (let i = 0; i < 3; i++) await next(page).click();
     await save(page).click();
     await expect(page.getByText('muvaffaqiyatli qabul qilindi')).toBeVisible();
     expect(db.leadUpdates.map((l) => l.id)).toEqual(['l2']);

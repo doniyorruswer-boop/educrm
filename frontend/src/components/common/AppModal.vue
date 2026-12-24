@@ -75,6 +75,10 @@ export default {
       type: String,
       default: "ic:round-add",
     },
+    loading: {
+      type: Boolean,
+      default: false,
+    },
     hideButton: {
       type: Boolean,
       default: false,
@@ -166,6 +170,8 @@ export default {
       this.isOpen = true;
     },
     handleFormSubmit() {
+      // Yopilayotgan oynaga tushgan ikkinchi bosish hisobga olinmaydi
+      if (!this.isOpen) return;
       this.$emit("submit");
       this.$emit("submitForm");
     },
@@ -272,6 +278,7 @@ export default {
                         :type="btnType"
                         :variant="submitBtnVariant"
                         size="sm"
+                        :loading="loading"
                         @click="handleFormSubmit"
                       >
                         {{ btnTextSubmit }}

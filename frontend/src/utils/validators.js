@@ -481,8 +481,52 @@ export const leadValidationRules = {
 };
 
 /**
+ * Yangi lid: familiya ham majburiy (tahrirlashda emas, importdagi lidda bo'lmasligi mumkin)
+ */
+export const newLeadValidationRules = {
+  ...leadValidationRules,
+  lastName: [rules.required("Familiya"), rules.name("Familiya", 2)],
+};
+
+/**
+ * O'quvchini qabul qilish oynasi: har bir qadamning majburiy maydonlari
+ */
+export const enrollmentStepRules = ({ isSchool, isKindergarten, enablePayment }) => [
+  { ...newLeadValidationRules, birthDate: [rules.required("Tug'ilgan sana")] },
+  isSchool || isKindergarten
+    ? {
+        parentName: [rules.required("Ota-onasi F.I.Sh")],
+        parentPhone: [
+          rules.required("Ota-onasi telefon raqami"),
+          rules.phone("Ota-onasi telefon raqami"),
+        ],
+      }
+    : { courseId: [rules.required("Qabul qilinayotgan kurs")] },
+  {
+    ...(isSchool && { schoolClass: [rules.required("Qabul sinfi")] }),
+    ...(isKindergarten && { kindergartenGroup: [rules.required("Yosh guruhi")] }),
+  },
+  {
+    contractNumber: [rules.required("Shartnoma raqami")],
+    ...(enablePayment && {
+      initialPayment: [
+        rules.custom(
+          (value) => Number(value) > 0,
+          "To'lov summasini kiriting yoki to'lov belgisini olib tashlang"
+        ),
+      ],
+    }),
+  },
+];
+
+/**
  * Xabarnomalar (Notifications) yuborish uchun qoidalar
  */
+export const taskValidationRules = {
+  title: [rules.required("Topshiriq / Tadbir nomi")],
+  date: [rules.required("Sana")],
+};
+
 export const notificationValidationRules = {
   channel: [rules.required("Aloqa kanali")],
   recipient: [rules.required("Qabul qiluvchi")],

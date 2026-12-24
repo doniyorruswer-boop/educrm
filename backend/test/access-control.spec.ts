@@ -432,6 +432,26 @@ describe("Access control over HTTP", () => {
   });
 
   describe("partial updates", () => {
+    it("keep the task type that was chosen, and take only a known one", async () => {
+      const send = (method: string, url: string, body?: object) =>
+        call(method, `/crm/tasks${url}`, { as: b.admin, body });
+      const typeOf = async (title: string) =>
+        (await prisma.task.findFirstOrThrow({ where: { organizationId: b.org.id, title } })).type;
+
+      expect((await send("POST", "", { title: "Turisiz" })).status).toBe(201);
+      expect(await typeOf("Turisiz")).toBe("TASK");
+      expect((await send("POST", "", { title: "Notanish", type: "PARTY" })).status).toBe(400);
+
+      expect((await send("POST", "", { title: "Mock", type: "EXAM" })).status).toBe(201);
+      const { id } = await prisma.task.findFirstOrThrow({
+        where: { organizationId: b.org.id, title: "Mock" },
+      });
+      await send("POST", `/${id}/complete`);
+      expect(await typeOf("Mock")).toBe("EXAM");
+      await send("PUT", `/${id}`, { type: "PAYMENT" });
+      expect(await typeOf("Mock")).toBe("PAYMENT");
+    });
+
     it("change only the fields that were sent", async () => {
       await prisma.student.update({ where: { id: b.student.id }, data: { status: "FROZEN" } });
       await call("PUT", `/students/${b.student.id}`, { as: b.admin, body: { notes: "izoh" } });

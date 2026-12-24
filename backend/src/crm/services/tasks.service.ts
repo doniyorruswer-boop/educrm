@@ -96,6 +96,7 @@ export class TasksService {
         dueDate: data.dueDate ? new Date(data.dueDate) : null,
         status: data.status || TaskStatus.PENDING,
         priority: data.priority,
+        type: data.type,
       },
       include: {
         assignee: { select: { id: true, firstName: true, lastName: true } },
